@@ -308,6 +308,269 @@ namespace CodesysMcp
             });
         }
 
+        private static readonly HashSet<string> _protectedRootObjectNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Device",
+            "Plc Logic",
+            "Application",
+            "Task Configuration",
+            "Library Manager",
+            "PLC Settings"
+        };
+
+        public static bool IsValidIecIdentifier(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name)) return false;
+            return System.Text.RegularExpressions.Regex.IsMatch(name.Trim(), @"^[A-Za-z_][A-Za-z0-9_]*$");
+        }
+
+        public static bool IsProtectedRootObjectName(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name)) return false;
+            return _protectedRootObjectNames.Contains(name.Trim());
+        }
+
+        public static bool IsCyclicMovePath(string sourcePath, string targetFolderPath)
+        {
+            if (string.IsNullOrWhiteSpace(sourcePath) || string.IsNullOrWhiteSpace(targetFolderPath)) return false;
+            string src = sourcePath.Replace('\\', '/').Trim().Trim('/');
+            string dst = targetFolderPath.Replace('\\', '/').Trim().Trim('/');
+            if (src.Length == 0 || dst.Length == 0) return false;
+            return string.Equals(dst, src, StringComparison.OrdinalIgnoreCase) ||
+                   dst.StartsWith(src + "/", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static void DeleteMirrorPathIfExists(string relPath)
+        {
+            if (!SourceMirrorHelper.HasActiveMirror || string.IsNullOrWhiteSpace(relPath)) return;
+            try
+            {
+                string mirrorDir = SourceMirrorHelper.ActiveMirrorDirectory;
+                if (string.IsNullOrWhiteSpace(mirrorDir)) return;
+                string safeSt = SourceMirrorHelper.ResolveSafeStPath(mirrorDir, relPath);
+                if (File.Exists(safeSt))
+                {
+                    File.Delete(safeSt);
+                }
+                string dirCandidate = Path.GetFullPath(Path.Combine(mirrorDir, relPath.Replace('/', Path.DirectorySeparatorChar)));
+                string normalizedRoot = Path.GetFullPath(mirrorDir);
+                if (dirCandidate.StartsWith(normalizedRoot, StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(dirCandidate, normalizedRoot, StringComparison.OrdinalIgnoreCase) &&
+                    Directory.Exists(dirCandidate))
+                {
+                    Directory.Delete(dirCandidate, true);
+                }
+            }
+            catch { }
+        }
+
+        public static MovePouResult MovePou(List<string> names, string targetFolder, bool createFolderIfMissing = true, int index = -1)
+        {
+            if (names == null || names.Count == 0)
+                throw new ArgumentException("At least one POU/object name ('name' or 'names') is required.");
+            if (string.IsNullOrWhiteSpace(targetFolder))
+                throw new ArgumentException("Parameter 'target_folder' is required.");
+
+            var cleanNames = names.Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n.Trim()).ToList();
+            if (cleanNames.Count == 0)
+                throw new ArgumentException("At least one non-empty POU/object name is required.");
+
+            foreach (var n in cleanNames)
+            {
+                if (IsProtectedRootObjectName(n))
+                    throw new ArgumentException($"Refusing to move protected root object '{n}'.");
+            }
+
+            return CodesysContext.RunOnPrimaryThread(() =>
+            {
+                var proj = CodesysContext.PrimaryProject;
+                if (proj == null) throw new InvalidOperationException("No active project open.");
+
+                string cleanTarget = targetFolder.Trim();
+                object targetObj;
+                if (string.Equals(cleanTarget, "Application", StringComparison.OrdinalIgnoreCase))
+                {
+                    targetObj = GetActiveApplicationObject(proj);
+                    if (targetObj == null) throw new InvalidOperationException("No active application found in project.");
+                }
+                else if (createFolderIfMissing)
+                {
+                    targetObj = EnsureFolderPath(cleanTarget);
+                }
+                else
+                {
+                    targetObj = FindObjectByName(cleanTarget);
+                    if (targetObj == null) throw new InvalidOperationException($"Target folder '{cleanTarget}' not found.");
+                }
+
+                var targetExt = targetObj as IExtendedObject<IScriptObject>;
+                var targetScriptObj = GetExtension<IScriptObject>(targetObj) ?? targetObj as IScriptObject;
+                if (targetExt == null || targetScriptObj == null)
+                    throw new InvalidOperationException($"Target '{cleanTarget}' cannot accept moved objects.");
+
+                string targetRelPath = GetObjectRelativePath(targetObj) ?? cleanTarget;
+                var result = new MovePouResult { targetFolder = targetRelPath };
+
+                foreach (var srcName in cleanNames)
+                {
+                    var item = new MovePouItemResult { name = srcName };
+                    result.items.Add(item);
+                    try
+                    {
+                        var srcObj = FindObjectByName(srcName);
+                        if (srcObj == null)
+                        {
+                            item.error = $"Object '{srcName}' not found.";
+                            result.failedCount++;
+                            continue;
+                        }
+
+                        var srcScriptObj = GetExtension<IScriptObject>(srcObj) ?? srcObj as IScriptObject;
+                        if (srcScriptObj == null)
+                        {
+                            item.error = $"Object '{srcName}' does not implement IScriptObject.";
+                            result.failedCount++;
+                            continue;
+                        }
+
+                        string oldRelPath = GetObjectRelativePath(srcObj);
+                        item.oldPath = oldRelPath;
+
+                        bool isCyclic = IsCyclicMovePath(oldRelPath, targetRelPath);
+                        if (!isCyclic)
+                        {
+                            object cur = targetObj;
+                            int guard = 0;
+                            while (cur != null && guard++ < 64)
+                            {
+                                var curScript = GetExtension<IScriptObject>(cur) ?? cur as IScriptObject;
+                                if (curScript == null) break;
+                                if (curScript.guid == srcScriptObj.guid)
+                                {
+                                    isCyclic = true;
+                                    break;
+                                }
+                                cur = curScript.parent;
+                            }
+                        }
+
+                        if (isCyclic)
+                        {
+                            item.error = $"Cannot move '{srcName}' into itself or its descendant '{targetRelPath}'.";
+                            result.failedCount++;
+                            continue;
+                        }
+
+                        srcScriptObj.move(targetExt, index);
+
+                        string newRelPath = GetObjectRelativePath(srcObj);
+                        item.newPath = newRelPath;
+
+                        if (SourceMirrorHelper.HasActiveMirror && !string.Equals(oldRelPath, newRelPath, StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (srcScriptObj.is_folder)
+                            {
+                                DeleteMirrorPathIfExists(oldRelPath);
+                                SyncSourcesToDisk(SourceMirrorHelper.ActiveMirrorDirectory);
+                            }
+                            else
+                            {
+                                DeleteMirrorPathIfExists(oldRelPath);
+                                TryMirrorWrittenObject(srcObj, null);
+                            }
+                        }
+
+                        item.success = true;
+                        result.movedCount++;
+                    }
+                    catch (Exception ex)
+                    {
+                        item.error = ex.InnerException?.Message ?? ex.Message;
+                        result.failedCount++;
+                    }
+                }
+
+                result.success = (result.failedCount == 0 && result.movedCount > 0);
+                result.message = $"Moved {result.movedCount}/{cleanNames.Count} object(s) to '{targetRelPath}'" +
+                                 (result.failedCount > 0 ? $" ({result.failedCount} failed)." : ".");
+                return result;
+            });
+        }
+
+        public static RenamePouResult RenamePou(string name, string newName)
+        {
+            if (string.IsNullOrWhiteSpace(name))
+                throw new ArgumentException("Parameter 'name' is required.");
+            if (string.IsNullOrWhiteSpace(newName))
+                throw new ArgumentException("Parameter 'new_name' is required.");
+
+            string srcName = name.Trim();
+            string dstName = newName.Trim();
+
+            if (IsProtectedRootObjectName(srcName))
+                throw new ArgumentException($"Refusing to rename protected root object '{srcName}'.");
+            if (!IsValidIecIdentifier(dstName))
+                throw new ArgumentException($"'{dstName}' is not a valid IEC 61131-3 identifier.");
+            if (IsProtectedRootObjectName(dstName))
+                throw new ArgumentException($"Refusing to rename object to protected root name '{dstName}'.");
+
+            return CodesysContext.RunOnPrimaryThread(() =>
+            {
+                var proj = CodesysContext.PrimaryProject;
+                if (proj == null) throw new InvalidOperationException("No active project open.");
+
+                var srcObj = FindObjectByName(srcName);
+                if (srcObj == null)
+                    throw new InvalidOperationException($"Object '{srcName}' not found.");
+
+                if (FindObjectByName(dstName) != null)
+                    throw new InvalidOperationException($"An object named '{dstName}' already exists in the project.");
+
+                var srcScriptObj = GetExtension<IScriptObject>(srcObj) ?? srcObj as IScriptObject;
+                if (srcScriptObj == null)
+                    throw new InvalidOperationException($"Object '{srcName}' does not implement IScriptObject.");
+
+                string oldRelPath = GetObjectRelativePath(srcObj);
+                srcScriptObj.rename(dstName);
+                string newRelPath = GetObjectRelativePath(srcObj);
+
+                if (SourceMirrorHelper.HasActiveMirror && !string.Equals(oldRelPath, newRelPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (srcScriptObj.is_folder)
+                    {
+                        DeleteMirrorPathIfExists(oldRelPath);
+                        SyncSourcesToDisk(SourceMirrorHelper.ActiveMirrorDirectory);
+                    }
+                    else
+                    {
+                        DeleteMirrorPathIfExists(oldRelPath);
+                        TryMirrorWrittenObject(srcObj, null);
+                    }
+                }
+
+                if (_snapshots.TryGetValue(srcName, out var snap))
+                {
+                    _snapshots.Remove(srcName);
+                    _snapshots[dstName] = snap;
+                }
+                if (_projectBaselines.TryGetValue(srcName, out var baseSnap))
+                {
+                    _projectBaselines.Remove(srcName);
+                    _projectBaselines[dstName] = baseSnap;
+                }
+
+                return new RenamePouResult
+                {
+                    success = true,
+                    oldName = srcName,
+                    newName = dstName,
+                    oldPath = oldRelPath,
+                    newPath = newRelPath,
+                    message = $"Renamed '{srcName}' to '{dstName}'."
+                };
+            });
+        }
+
         public static object CreateInterface(string name, string parentPath = null, string baseInterfaces = null)
         {
             return CodesysContext.RunOnPrimaryThread(() =>

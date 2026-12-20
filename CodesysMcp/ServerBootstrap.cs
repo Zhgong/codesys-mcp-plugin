@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Threading;
 
 namespace CodesysMcp
@@ -6,12 +7,15 @@ namespace CodesysMcp
     public static class ServerBootstrap
     {
         private static McpServer _server;
+        private static bool _processExitHooked;
+
+        public static string ActivePipeName { get; private set; } = McpServer.DefaultPipeName;
 
         public static string BuildStartupBanner(string pipeName = null)
         {
             string ver = CodesysIdeUiHelper.GetServerVersion();
             int toolCount = McpServer.RegisteredToolCount;
-            return $"[CODESYS MCP] Native Stdio/Pipe MCP Server v{ver} ready on \\\\.\\pipe\\{pipeName ?? McpServer.DefaultPipeName} ({toolCount} Tools Available)";
+            return $"[CODESYS MCP] Native Stdio/Pipe MCP Server v{ver} ready on \\\\.\\pipe\\{pipeName ?? ActivePipeName ?? McpServer.DefaultPipeName} ({toolCount} Tools Available)";
         }
 
         public static void Start(object projects, object system, string pipeName = McpServer.DefaultPipeName)
@@ -37,16 +41,59 @@ namespace CodesysMcp
                     _server.Stop();
                 }
 
-                _server = new McpServer(pipeName ?? McpServer.DefaultPipeName);
+                int currentPid = Process.GetCurrentProcess().Id;
+                string effectivePipe = InstanceRegistry.ResolveEffectivePipeName(pipeName, currentPid);
+                ActivePipeName = effectivePipe;
+
+                _server = new McpServer(effectivePipe);
                 _server.Start();
                 AppDomain.CurrentDomain.SetData("CodesysMcp_ActiveServerStopAction", new Action(() => Stop()));
-                string banner = BuildStartupBanner(pipeName);
+
+                if (!_processExitHooked)
+                {
+                    _processExitHooked = true;
+                    AppDomain.CurrentDomain.ProcessExit += (s, e) =>
+                    {
+                        try { InstanceRegistry.UnregisterInstance(currentPid); } catch { }
+                    };
+                }
+
+                try
+                {
+                    var env = CodesysIdeUiHelper.GetIdeEnvironmentInfo();
+                    string projName = string.Empty;
+                    string projPath = string.Empty;
+                    try
+                    {
+                        var pinfo = CodesysOperations.GetProjectInfo();
+                        if (pinfo != null && pinfo.isOpen)
+                        {
+                            projName = pinfo.name;
+                            projPath = pinfo.path;
+                        }
+                    }
+                    catch { }
+
+                    InstanceRegistry.RegisterInstance(new CodesysInstanceRecord
+                    {
+                        pid = currentPid,
+                        pipeName = effectivePipe,
+                        ideVersion = env.ideVersion,
+                        ideProfile = env.ideProfile,
+                        uiMode = env.uiMode,
+                        projectName = projName,
+                        projectPath = projPath
+                    });
+                }
+                catch { }
+
+                string banner = BuildStartupBanner(effectivePipe);
                 Console.WriteLine(banner);
                 CodesysContext.LogToIde(banner);
 
                 try
                 {
-                    CodesysIdeUiHelper.InstallStatusIndicator(pipeName ?? McpServer.DefaultPipeName);
+                    CodesysIdeUiHelper.InstallStatusIndicator(effectivePipe);
                 }
                 catch { }
 
@@ -66,6 +113,12 @@ namespace CodesysMcp
 
         public static void Stop()
         {
+            try
+            {
+                InstanceRegistry.UnregisterInstance(Process.GetCurrentProcess().Id);
+            }
+            catch { }
+
             try
             {
                 CodesysOperations.StopIdeToDiskPolling();

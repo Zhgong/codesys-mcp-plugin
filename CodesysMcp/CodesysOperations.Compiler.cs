@@ -73,7 +73,10 @@ namespace CodesysMcp
                         System.Collections.Generic.IList<IScriptMessage> messages = null;
                         try
                         {
-                            messages = sys3.get_message_objects(catName, sevMask);
+                            Guid? catGuid = CodesysContext.ResolveMessageCategoryGuid(sys3, catName);
+                            messages = catGuid.HasValue
+                                ? sys3.get_message_objects(catGuid.Value, sevMask)
+                                : sys3.get_message_objects(catName, sevMask);
                         }
                         catch
                         {

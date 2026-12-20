@@ -1,10 +1,12 @@
 ﻿using System;
+using System.Drawing;
 using System.IO;
 using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 using _3S.CoDeSys.Core;
+using _3S.CoDeSys.Core.Messages;
 using _3S.CoDeSys.ScriptEngine;
 using _3S.CoDeSys.ScriptEngine.BasicFunctionality;
 
@@ -320,7 +322,45 @@ namespace CodesysMcp
         private static System.Reflection.MethodInfo _writeMessageMethod;
         private static object _infoSeverityObj;
         private static readonly object _sessionLogLock = new object();
-        private const long MaxLogSizeBytes = 10 * 1024 * 1024; // 10MB
+        private const int DefaultMaxLogSizeMb = 10;
+        private const int MinMaxLogSizeMb = 1;
+        private const int MaxMaxLogSizeMb = 100;
+        private const int DefaultMaxLogFiles = 3;
+        private const int MinMaxLogFiles = 1;
+        private const int MaxMaxLogFiles = 20;
+
+        public static long? MaxLogSizeBytesOverride { get; set; }
+
+        public static long ResolveMaxLogSizeBytes()
+        {
+            if (MaxLogSizeBytesOverride.HasValue && MaxLogSizeBytesOverride.Value > 0)
+            {
+                return MaxLogSizeBytesOverride.Value;
+            }
+
+            int mb = DefaultMaxLogSizeMb;
+            string env = Environment.GetEnvironmentVariable("CODESYS_MCP_LOG_MAX_MB");
+            if (!string.IsNullOrWhiteSpace(env) && int.TryParse(env.Trim(), out int parsed))
+            {
+                if (parsed < MinMaxLogSizeMb) mb = MinMaxLogSizeMb;
+                else if (parsed > MaxMaxLogSizeMb) mb = MaxMaxLogSizeMb;
+                else mb = parsed;
+            }
+            return (long)mb * 1024L * 1024L;
+        }
+
+        public static int ResolveMaxLogFiles()
+        {
+            int count = DefaultMaxLogFiles;
+            string env = Environment.GetEnvironmentVariable("CODESYS_MCP_LOG_MAX_FILES");
+            if (!string.IsNullOrWhiteSpace(env) && int.TryParse(env.Trim(), out int parsed))
+            {
+                if (parsed < MinMaxLogFiles) count = MinMaxLogFiles;
+                else if (parsed > MaxMaxLogFiles) count = MaxMaxLogFiles;
+                else count = parsed;
+            }
+            return count;
+        }
 
         public static void WriteToSessionLog(string message)
         {
@@ -361,23 +401,299 @@ namespace CodesysMcp
         {
             try
             {
+                long maxBytes = ResolveMaxLogSizeBytes();
+                int maxFiles = ResolveMaxLogFiles();
+
                 if (File.Exists(logPath))
                 {
                     var fi = new FileInfo(logPath);
-                    if (fi.Length >= MaxLogSizeBytes)
+                    if (fi.Length >= maxBytes)
                     {
-                        string oldLog = logPath + ".old";
-                        if (File.Exists(oldLog))
+                        string oldest = logPath + "." + maxFiles;
+                        if (File.Exists(oldest))
                         {
-                            try { File.Delete(oldLog); } catch { }
+                            try { File.Delete(oldest); } catch { }
                         }
-                        File.Move(logPath, oldLog);
+
+                        for (int i = maxFiles - 1; i >= 1; i--)
+                        {
+                            string src = logPath + "." + i;
+                            string dst = logPath + "." + (i + 1);
+                            if (File.Exists(src))
+                            {
+                                if (File.Exists(dst))
+                                {
+                                    try { File.Delete(dst); } catch { }
+                                }
+                                try { File.Move(src, dst); } catch { }
+                            }
+                        }
+
+                        string firstArchive = logPath + ".1";
+                        if (File.Exists(firstArchive))
+                        {
+                            try { File.Delete(firstArchive); } catch { }
+                        }
+                        File.Move(logPath, firstArchive);
+
+                        string legacyOld = logPath + ".old";
+                        if (File.Exists(legacyOld))
+                        {
+                            try { File.Delete(legacyOld); } catch { }
+                        }
+
+                        string dir = Path.GetDirectoryName(logPath);
+                        string filePrefix = Path.GetFileName(logPath) + ".";
+                        if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
+                        {
+                            foreach (var candidate in Directory.GetFiles(dir, filePrefix + "*"))
+                            {
+                                string baseName = Path.GetFileName(candidate);
+                                if (baseName != null && baseName.StartsWith(filePrefix, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    string suffix = baseName.Substring(filePrefix.Length);
+                                    if (int.TryParse(suffix, out int idx) && idx > maxFiles)
+                                    {
+                                        try { File.Delete(candidate); } catch { }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
             catch
             {
             }
+        }
+
+        public static readonly Guid ScriptMessagesCategoryGuid = new Guid("194B48A9-AB51-43ae-B9A9-51D3EDAADDF3");
+
+        private sealed class McpIdeMessage : IMessage
+        {
+            public McpIdeMessage(string text, Severity severity)
+            {
+                Text = text ?? string.Empty;
+                Severity = severity;
+            }
+
+            public int ProjectHandle => 0;
+            public Guid ObjectGuid => Guid.Empty;
+            public long Position => 0L;
+            public short PositionOffset => 0;
+            public short Length => 0;
+            public string Text { get; }
+            public Severity Severity { get; }
+        }
+
+        private sealed class McpIdeMessageCategory : IMessageCategory
+        {
+            public string Text => "CODESYS MCP Server";
+            public Icon Icon => null;
+        }
+
+        private static readonly McpIdeMessageCategory _mcpFallbackCategory = new McpIdeMessageCategory();
+
+        public static IMessage CreateIdeMessage(string text, Severity severity = Severity.Information)
+        {
+            return new McpIdeMessage(text, severity);
+        }
+
+        public static Guid? ResolveMessageCategoryGuid(ISystem3 sys3, string category)
+        {
+            string trimmed = (category ?? string.Empty).Trim();
+            if (trimmed.Length == 0 ||
+                string.Equals(trimmed, "script", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(trimmed, "script message", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(trimmed, "script messages", StringComparison.OrdinalIgnoreCase))
+            {
+                return ScriptMessagesCategoryGuid;
+            }
+
+            if (Guid.TryParse(trimmed, out var parsed))
+            {
+                return parsed;
+            }
+
+            if (sys3 != null)
+            {
+                try
+                {
+                    var guids = sys3.get_message_categories(false);
+                    if (guids != null)
+                    {
+                        foreach (var g in guids)
+                        {
+                            string desc = null;
+                            try { desc = sys3.get_message_category_description(g); } catch { }
+                            if (!string.IsNullOrEmpty(desc) &&
+                                string.Equals(desc.Trim(), trimmed, StringComparison.OrdinalIgnoreCase))
+                            {
+                                return g;
+                            }
+                        }
+
+                        if (trimmed.Length >= 3)
+                        {
+                            foreach (var g in guids)
+                            {
+                                string desc = null;
+                                try { desc = sys3.get_message_category_description(g); } catch { }
+                                if (!string.IsNullOrEmpty(desc) &&
+                                    desc.IndexOf(trimmed, StringComparison.OrdinalIgnoreCase) >= 0)
+                                {
+                                    return g;
+                                }
+                            }
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            return null;
+        }
+
+        public static string FormatScriptMessageText(string severity, string prefix, int number, string text)
+        {
+            string sev = severity ?? string.Empty;
+            string pfx = prefix ?? string.Empty;
+            string txt = text ?? string.Empty;
+            if (!string.IsNullOrEmpty(pfx) || number != 0)
+            {
+                return $"[{sev}] {pfx}{number}: {txt}";
+            }
+            return $"[{sev}] {txt}";
+        }
+
+        public static string FormatScriptMessage(IScriptMessage msg)
+        {
+            if (msg == null) return null;
+            return FormatScriptMessageText(msg.severity.ToString(), msg.prefix, (int)(msg.number ?? 0), msg.text);
+        }
+
+        private static bool _ideLogDiagLogged;
+
+        private static bool CategoryHasGuid(IMessageCategory cat, Guid targetGuid)
+        {
+            if (cat == null) return false;
+            try
+            {
+                var t = cat.GetType();
+                foreach (var propName in new[] { "Guid", "CategoryGuid", "Id", "TypeGuid" })
+                {
+                    var p = t.GetProperty(propName);
+                    if (p != null && p.PropertyType == typeof(Guid))
+                    {
+                        var val = (Guid)p.GetValue(cat, null);
+                        if (val == targetGuid) return true;
+                    }
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        private static bool TryWriteToMessageStorage(string formattedMessage, Severity severity)
+        {
+            try
+            {
+                bool avail = SystemInstances.IsMessageStorageAvailable;
+                if (!avail)
+                {
+                    if (!_ideLogDiagLogged)
+                    {
+                        _ideLogDiagLogged = true;
+                        WriteToSessionLog("[IDE_LOG_DIAG] IsMessageStorageAvailable=False");
+                    }
+                    return false;
+                }
+                var storage = SystemInstances.MessageStorageOrNull;
+                if (storage == null)
+                {
+                    if (!_ideLogDiagLogged)
+                    {
+                        _ideLogDiagLogged = true;
+                        WriteToSessionLog("[IDE_LOG_DIAG] MessageStorageOrNull=null");
+                    }
+                    return false;
+                }
+
+                IMessageCategory targetCat = null;
+                var cats = storage.Categories;
+                int catsCount = cats != null ? cats.Length : 0;
+                if (cats != null)
+                {
+                    foreach (var c in cats)
+                    {
+                        if (CategoryHasGuid(c, ScriptMessagesCategoryGuid))
+                        {
+                            targetCat = c;
+                            break;
+                        }
+                    }
+                    if (targetCat == null)
+                    {
+                        foreach (var c in cats)
+                        {
+                            if (c != null && (string.Equals(c.Text, "Script Messages", StringComparison.OrdinalIgnoreCase) ||
+                                              string.Equals(c.Text, "脚本消息", StringComparison.OrdinalIgnoreCase)))
+                            {
+                                targetCat = c;
+                                break;
+                            }
+                        }
+                    }
+                    if (targetCat == null)
+                    {
+                        foreach (var c in cats)
+                        {
+                            if (c != null && c.Text != null &&
+                                (c.Text.IndexOf("Script", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                 c.Text.IndexOf("脚本", StringComparison.OrdinalIgnoreCase) >= 0))
+                            {
+                                targetCat = c;
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                if (targetCat == null)
+                {
+                    targetCat = _mcpFallbackCategory;
+                }
+
+                storage.AddMessage(targetCat, new McpIdeMessage(formattedMessage, severity));
+                if (!_ideLogDiagLogged)
+                {
+                    _ideLogDiagLogged = true;
+                    WriteToSessionLog($"[IDE_LOG_DIAG] AddMessage OK | catsCount={catsCount} | target='{targetCat.Text}' ({targetCat.GetType().FullName})");
+                }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                if (!_ideLogDiagLogged)
+                {
+                    _ideLogDiagLogged = true;
+                    WriteToSessionLog($"[IDE_LOG_DIAG] TryWriteToMessageStorage error: {ex.GetType().Name}: {ex.Message}");
+                }
+                return false;
+            }
+        }
+
+        public static Severity ResolveSeverity(int severity)
+        {
+            if (severity > 0)
+            {
+                uint sevVal = (uint)severity;
+                if (Enum.IsDefined(typeof(Severity), sevVal))
+                {
+                    return (Severity)sevVal;
+                }
+            }
+            return Severity.Information;
         }
 
         public static void LogToIde(string message, int severity = 8)
@@ -391,6 +707,24 @@ namespace CodesysMcp
             {
                 RunOnPrimaryThread(() =>
                 {
+                    string formatted = "[CodesysMcp] " + message;
+                    Severity sev = ResolveSeverity(severity);
+
+                    if (TryWriteToMessageStorage(formatted, sev))
+                    {
+                        return;
+                    }
+
+                    try
+                    {
+                        if (_rawSystem is ISystem3 sys3)
+                        {
+                            sys3.write_message(sev, formatted, null);
+                            return;
+                        }
+                    }
+                    catch { }
+
                     try
                     {
                         if (_writeMessageMethod == null && _rawSystem != null)
@@ -416,16 +750,23 @@ namespace CodesysMcp
 
                         if (_writeMessageMethod != null)
                         {
-                            var args = new object[] { _infoSeverityObj, "[CodesysMcp] " + message, null, 0L, (short)0 };
+                            var args = new object[] { _infoSeverityObj, formatted, null, 0L, (short)0 };
                             _writeMessageMethod.Invoke(_rawSystem, args);
                         }
                     }
                     catch
                     {
                     }
-                });
+                }, 2000);
             }
-            catch { }
+            catch (Exception ex)
+            {
+                if (!_ideLogDiagLogged)
+                {
+                    _ideLogDiagLogged = true;
+                    WriteToSessionLog($"[IDE_LOG_DIAG] LogToIde outer error: {ex.GetType().Name}: {ex.Message}");
+                }
+            }
         }
 
         public static System.Collections.Generic.List<string> GetIdeMessages(string category = null)
@@ -436,14 +777,50 @@ namespace CodesysMcp
             {
                 try
                 {
-                    string catGuid = string.IsNullOrEmpty(category) || category.IndexOf("script", StringComparison.OrdinalIgnoreCase) >= 0
-                        ? "{194B48A9-AB51-43ae-B9A9-51D3EDAADDF3}"
-                        : category;
-
-                    var m = _rawSystem.GetType().GetMethod("get_messages", new Type[] { typeof(string) });
-                    if (m != null)
+                    // Primary path: ISystem3.get_message_objects(Guid, Severity) works reliably on SP20 & SP22+
+                    // (Avoids legacy ISystem.get_messages(string) which hangs indefinitely on CODESYS 3.5.22.20.)
+                    if (_rawSystem is ISystem3 sys3)
                     {
-                        var res = m.Invoke(_rawSystem, new object[] { catGuid }) as System.Collections.IEnumerable;
+                        Guid? catGuid = ResolveMessageCategoryGuid(sys3, category);
+                        var sevMask = (Severity)31;
+                        var msgs = catGuid.HasValue
+                            ? sys3.get_message_objects(catGuid.Value, sevMask)
+                            : sys3.get_message_objects(category, sevMask);
+                        if (msgs != null)
+                        {
+                            foreach (var m in msgs)
+                            {
+                                string formatted = FormatScriptMessage(m);
+                                if (formatted != null) list.Add(formatted);
+                            }
+                        }
+                        return list;
+                    }
+
+                    // Secondary fallback for legacy hosts or unit-test mocks without ISystem3
+                    Guid? fallbackGuid = ResolveMessageCategoryGuid(null, category);
+                    if (fallbackGuid.HasValue)
+                    {
+                        var mGuid = _rawSystem.GetType().GetMethod("get_messages", new Type[] { typeof(Guid) });
+                        if (mGuid != null)
+                        {
+                            var res = mGuid.Invoke(_rawSystem, new object[] { fallbackGuid.Value }) as System.Collections.IEnumerable;
+                            if (res != null)
+                            {
+                                foreach (var item in res)
+                                {
+                                    if (item != null) list.Add(item.ToString());
+                                }
+                            }
+                            return list;
+                        }
+                    }
+
+                    string catStr = fallbackGuid.HasValue ? fallbackGuid.Value.ToString("B") : category;
+                    var mStr = _rawSystem.GetType().GetMethod("get_messages", new Type[] { typeof(string) });
+                    if (mStr != null)
+                    {
+                        var res = mStr.Invoke(_rawSystem, new object[] { catStr }) as System.Collections.IEnumerable;
                         if (res != null)
                         {
                             foreach (var item in res)

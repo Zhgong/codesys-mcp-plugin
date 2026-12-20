@@ -1,0 +1,271 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Web.Script.Serialization;
+using CodesysMcp;
+
+namespace CodesysMcpTests
+{
+    public class VisuHelperTests
+    {
+        private readonly McpServer _server = new McpServer();
+        private readonly JavaScriptSerializer _json = new JavaScriptSerializer();
+
+        private Dictionary<string, object> Call(string requestJson)
+        {
+            object res = _server.ProcessJsonRpc(requestJson);
+            if (res == null) return null;
+            return _json.Deserialize<Dictionary<string, object>>(_json.Serialize(res));
+        }
+
+        private bool IsToolError(Dictionary<string, object> res)
+        {
+            var result = res["result"] as Dictionary<string, object>;
+            return result != null && result.ContainsKey("isError") && Convert.ToBoolean(result["isError"]);
+        }
+
+        [TestMethod]
+        public void TestClassifyVisuTypeGuid()
+        {
+            Assert.AreEqual("Visualization", CodesysOperations.ClassifyVisuTypeGuid("f18bec89-9fef-401d-9953-2f11739a6808"));
+            Assert.AreEqual("Visualization", CodesysOperations.ClassifyVisuTypeGuid("f18bec89-d4a5-40a1-9e58-9f56009d58f4"));
+            Assert.AreEqual("Visualization", CodesysOperations.ClassifyVisuTypeGuid("{F18BEC89-D4A5-40A1-9E58-9F56009D58F4}"));
+            Assert.AreEqual("VisualizationManager", CodesysOperations.ClassifyVisuTypeGuid("4d3fdb8f-ab50-4c35-9d3a-d4bb9bb9a628"));
+            Assert.AreEqual("WebVisu", CodesysOperations.ClassifyVisuTypeGuid("0fdbf158-1ae0-47d9-9269-cd84be308e9d"));
+            Assert.AreEqual("TargetVisu", CodesysOperations.ClassifyVisuTypeGuid("bc63f5fa-d286-4786-994e-7b27e4f97bd5"));
+            Assert.AreEqual("GlobalTextList", CodesysOperations.ClassifyVisuTypeGuid("63784cbb-9ba0-45e6-9d69-babf3f040511"));
+            Assert.AreEqual("GlobalImagePool", CodesysOperations.ClassifyVisuTypeGuid("bb0b9044-714e-4614-ad3e-33cbdf34d16b"));
+            Assert.IsNull(CodesysOperations.ClassifyVisuTypeGuid("6f9dac99-8de1-4efc-8465-68ac443b7d08"));
+            Assert.IsNull(CodesysOperations.ClassifyVisuTypeGuid(""));
+        }
+
+        [TestMethod]
+        public void TestParseVisuExportXml_ExtractsBindingsAndStaticTexts()
+        {
+            string sampleXml = @"<?xml version=""1.0"" encoding=""utf-8""?>
+<ExportFile>
+  <StructuredView Guid=""{d9b2b2cc-ea99-4c3b-aa42-1e5c49e65b84}"">
+    <Single Name=""VisuElems"" Type=""object"">
+      <o>
+        <v n=""ElementName"">BtnStart</v>
+        <v n=""ToggleVariable"">MOTION_PRG.bHmiStart</v>
+        <v n=""Text"">Start Press</v>
+        <v n=""Invisible"">FALSE</v>
+      </o>
+      <o>
+        <v n=""ElementName"">LblForce</v>
+        <v n=""TextVariable"">MOTION_PRG.rDispForce</v>
+        <v n=""Text"">%3.1f</v>
+        <v n=""Variable"">MOTION_PRG.rDispForce</v>
+      </o>
+      <o>
+        <v n=""ElementName"">IndAlarm</v>
+        <v n=""Invisible"">NOT MOTION_PRG.bDispError</v>
+        <v n=""Tooltip"">Alarm Indicator</v>
+      </o>
+    </Single>
+  </StructuredView>
+</ExportFile>";
+
+            var res = CodesysOperations.ParseVisuExportXml(sampleXml, "Visualization", "sample.export");
+            Assert.IsTrue(res.success, res.message);
+            Assert.AreEqual(4, res.bindingCount, "Should extract 4 valid variable bindings (ignoring FALSE)");
+            Assert.AreEqual(3, res.uniqueVariables.Count, "Should deduplicate MOTION_PRG.rDispForce");
+            Assert.IsTrue(res.uniqueVariables.Contains("MOTION_PRG.bHmiStart"));
+            Assert.IsTrue(res.uniqueVariables.Contains("MOTION_PRG.rDispForce"));
+            Assert.IsTrue(res.uniqueVariables.Contains("NOT MOTION_PRG.bDispError"));
+            Assert.IsTrue(res.staticTexts.Contains("Start Press"));
+            Assert.IsTrue(res.staticTexts.Contains("Alarm Indicator"));
+            Assert.IsFalse(res.staticTexts.Contains("%3.1f"), "Pure format specifiers should be excluded from static texts");
+        }
+
+        [TestMethod]
+        public void TestParseVisuExportXml_HandlesInvalidXmlGracefully()
+        {
+            var emptyRes = CodesysOperations.ParseVisuExportXml("");
+            Assert.IsFalse(emptyRes.success);
+
+            var badRes = CodesysOperations.ParseVisuExportXml("<broken><xml>");
+            Assert.IsFalse(badRes.success);
+            Assert.Contains("Invalid Visu XML", badRes.message);
+        }
+
+        [TestMethod]
+        public void TestInspectVisuBindingsOfflineWithXmlFile()
+        {
+            string tempXml = Path.Combine(Path.GetTempPath(), "cds_visu_test_" + Guid.NewGuid().ToString("N") + ".export");
+            try
+            {
+                File.WriteAllText(tempXml, "<ExportFile><o><v n=\"ElementName\">LedRun</v><v n=\"Variable\">GVL.bRunning</v><v n=\"Text\">Running</v></o></ExportFile>");
+                var raw = Call("{\"jsonrpc\":\"2.0\",\"id\":99,\"method\":\"tools/call\",\"params\":{\"name\":\"inspect_visu_bindings\",\"arguments\":{\"xml_path\":\"" + tempXml.Replace("\\", "\\\\") + "\"}}}");
+                Assert.IsFalse(IsToolError(raw));
+                var result = raw["result"] as Dictionary<string, object>;
+                var content = result["content"] as ArrayList;
+                var first = content[0] as Dictionary<string, object>;
+                var payload = _json.Deserialize<Dictionary<string, object>>(first["text"].ToString());
+                Assert.IsTrue(Convert.ToBoolean(payload["success"]));
+                Assert.AreEqual(1, Convert.ToInt32(payload["bindingCount"]));
+            }
+            finally
+            {
+                if (File.Exists(tempXml)) { try { File.Delete(tempXml); } catch { } }
+            }
+        }
+
+        [TestMethod]
+        public void TestParseVisuExportXml_SupportsSingleNameFormat()
+        {
+            string xml = @"<ExportFile>
+  <StructuredView Guid=""{d9b2b2cc-ea99-4c3b-aa42-1e5c49e65b84}"">
+    <Single Type=""{6198ad31-4b98-445c-927f-3258a0e82fe3}"">
+      <Single Name=""Name"" Type=""string"">BtnJog</Single>
+      <Single Name=""Variable"" Type=""string"">MOTION_PRG.rDispPos</Single>
+      <Single Name=""Text"" Type=""string"">Servo Press</Single>
+    </Single>
+  </StructuredView>
+</ExportFile>";
+
+            var res = CodesysOperations.ParseVisuExportXml(xml, "MainVisu", "main.export");
+            Assert.IsTrue(res.success, res.message);
+            Assert.AreEqual(1, res.bindingCount);
+            Assert.IsTrue(res.uniqueVariables.Contains("MOTION_PRG.rDispPos"));
+            Assert.AreEqual("BtnJog", res.bindings[0].elementHint);
+            Assert.IsTrue(res.staticTexts.Contains("Servo Press"));
+        }
+
+        [TestMethod]
+        public void TestParseVisuExportXml_SupportsNativeVisualElementList()
+        {
+            string xml = @"<ExportFile>
+  <StructuredView Guid=""{d9b2b2cc-ea99-4c3b-aa42-1e5c49e65b84}"">
+    <List Name=""VisualElementList"" Type=""{ef9d0b20-c96e-48db-b361-2ded4063150e}"">
+      <Single Type=""{f86c2928-8614-4cca-824b-e819ac4d58c4}"">
+        <Array Name=""ConfiguredComplexInputs"" Type=""{1de566f6-72a7-494c-9353-9a418172c96e}"">
+          <Single Type=""{1de566f6-72a7-494c-9353-9a418172c96e}"">
+            <List Name=""VisualElemMemberList"">
+              <Single Type=""{c694e3a2-5c0b-4177-ab35-cb06bd5a6a02}"">
+                <Single Name=""Id"" Type=""long"">1186196937</Single>
+                <Single Name=""Value"" Type=""string"">PRG_ServoPressMain.xStartCmd</Single>
+              </Single>
+            </List>
+          </Single>
+        </Array>
+        <List Name=""VisualElemMemberList"">
+          <Single Type=""{c694e3a2-5c0b-4177-ab35-cb06bd5a6a02}"">
+            <Single Name=""Id"" Type=""long"">1225741287</Single>
+            <Single Name=""Value"" Type=""string"">VISU_ST_STYLE</Single>
+          </Single>
+          <Single Type=""{c694e3a2-5c0b-4177-ab35-cb06bd5a6a02}"">
+            <Single Name=""Id"" Type=""long"">2340015797</Single>
+            <Single Name=""Value"" Type=""string"">HCENTER</Single>
+          </Single>
+          <Single Type=""{c694e3a2-5c0b-4177-ab35-cb06bd5a6a02}"">
+            <Single Name=""Id"" Type=""long"">1603690730</Single>
+            <Single Name=""Value"" Type=""string"">Arial</Single>
+          </Single>
+          <Single Type=""{c694e3a2-5c0b-4177-ab35-cb06bd5a6a02}"">
+            <Single Name=""Id"" Type=""long"">1999528970</Single>
+            <Single Name=""Value"" Type=""string"">&lt;toggle/tap variable&gt;</Single>
+          </Single>
+          <Single Type=""{c694e3a2-5c0b-4177-ab35-cb06bd5a6a02}"">
+            <Single Name=""Id"" Type=""long"">390574330</Single>
+            <Single Name=""Value"" Type=""string"">xStartCmd</Single>
+          </Single>
+        </List>
+        <Single Name=""VisualElementName"" Type=""string"">Rectangle</Single>
+        <Single Name=""VisualElementIdentifier"" Type=""string"">GenElemInst_7</Single>
+      </Single>
+      <Single Type=""{f86c2928-8614-4cca-824b-e819ac4d58c4}"">
+        <List Name=""VisualElemMemberList"">
+          <Single Type=""{c694e3a2-5c0b-4177-ab35-cb06bd5a6a02}"">
+            <Single Name=""Id"" Type=""long"">1857479516</Single>
+            <Single Name=""Value"" Type=""string"">PRG_ServoPressMain.fbEval.sWindowsJson</Single>
+          </Single>
+          <Single Type=""{c694e3a2-5c0b-4177-ab35-cb06bd5a6a02}"">
+            <Single Name=""Id"" Type=""long"">2477733581</Single>
+            <Single Name=""Value"" Type=""string"">PRG_ServoPressMain.iSimPreset</Single>
+          </Single>
+          <Single Type=""{c694e3a2-5c0b-4177-ab35-cb06bd5a6a02}"">
+            <Single Name=""Id"" Type=""long"">390574330</Single>
+            <Single Name=""Value"" Type=""string"">iSimPreset:%d</Single>
+          </Single>
+        </List>
+        <Single Name=""VisualElementName"" Type=""string"">Rectangle</Single>
+        <Single Name=""VisualElementIdentifier"" Type=""string"">GenElemInst_8</Single>
+      </Single>
+    </List>
+  </StructuredView>
+</ExportFile>";
+
+            var res = CodesysOperations.ParseVisuExportXml(xml, "Visualization", "real.export");
+            Assert.IsTrue(res.success, res.message);
+            Assert.AreEqual(2, res.elementCount, "Should count 2 native visual elements");
+            Assert.AreEqual(3, res.bindingCount, "Should extract ToggleVariable, Member_1857479516, and TextVariable");
+            Assert.IsTrue(res.uniqueVariables.Contains("PRG_ServoPressMain.xStartCmd"));
+            Assert.IsTrue(res.uniqueVariables.Contains("PRG_ServoPressMain.fbEval.sWindowsJson"));
+            Assert.IsTrue(res.uniqueVariables.Contains("PRG_ServoPressMain.iSimPreset"));
+            Assert.IsTrue(res.staticTexts.Contains("xStartCmd"));
+            Assert.IsTrue(res.staticTexts.Contains("iSimPreset:%d"));
+        }
+
+        [TestMethod]
+        public void TestResolveVisuExportRecursive()
+        {
+            const string visuMgrGuid = "4d3fdb8f-ab50-4c35-9d3a-d4bb9bb9a628";
+            const string visuLeafGuid = "f18bec89-d4a5-40a1-9e58-9f56009d58f4";
+
+            Assert.IsTrue(CodesysOperations.ResolveVisuExportRecursive(visuMgrGuid, false, null), "VisualizationManager should default to recursive=true");
+            Assert.IsTrue(CodesysOperations.ResolveVisuExportRecursive(visuLeafGuid, true, null), "Objects with children should default to recursive=true");
+            Assert.IsFalse(CodesysOperations.ResolveVisuExportRecursive(visuLeafGuid, false, null), "Leaf Visualization with no children should default to recursive=false");
+            Assert.IsFalse(CodesysOperations.ResolveVisuExportRecursive(visuMgrGuid, true, false), "Explicit recursive=false must be respected");
+            Assert.IsTrue(CodesysOperations.ResolveVisuExportRecursive(visuLeafGuid, false, true), "Explicit recursive=true must be respected");
+        }
+
+        [TestMethod]
+        public void TestBuildNativeVisuXml_RoundtripWithParser()
+        {
+            var controls = new List<VisuControlSpec>
+            {
+                new VisuControlSpec { type = "label", text = "Counter Control Panel", x = 40, y = 30, width = 420, height = 45 },
+                new VisuControlSpec { type = "display", text = "Status: %s", variable = "PLC_PRG.sStatus", x = 40, y = 95, width = 420, height = 45 },
+                new VisuControlSpec { type = "display", text = "Counter: %d", variable = "PLC_PRG.diCounter", x = 40, y = 155, width = 420, height = 60 },
+                new VisuControlSpec { type = "toggle_button", text = "Start / Stop", variable = "PLC_PRG.xStart", x = 40, y = 235, width = 200, height = 50 },
+                new VisuControlSpec { type = "toggle_button", text = "Reset", variable = "PLC_PRG.xReset", x = 260, y = 235, width = 200, height = 50 }
+            };
+
+            string xml = CodesysOperations.BuildNativeVisuXml("VisuCounter", 800, 600, controls);
+            var parsed = CodesysOperations.ParseVisuExportXml(xml, "VisuCounter", "generated.export");
+            Assert.IsTrue(parsed.success, parsed.message);
+            Assert.AreEqual(5, parsed.elementCount);
+            Assert.AreEqual(4, parsed.bindingCount);
+            Assert.IsTrue(parsed.uniqueVariables.Contains("PLC_PRG.sStatus"));
+            Assert.IsTrue(parsed.uniqueVariables.Contains("PLC_PRG.diCounter"));
+            Assert.IsTrue(parsed.uniqueVariables.Contains("PLC_PRG.xStart"));
+            Assert.IsTrue(parsed.uniqueVariables.Contains("PLC_PRG.xReset"));
+            Assert.IsTrue(parsed.staticTexts.Contains("Counter Control Panel"));
+            Assert.IsTrue(parsed.staticTexts.Contains("Start / Stop"));
+            Assert.IsTrue(parsed.staticTexts.Contains("Reset"));
+        }
+
+        [TestMethod]
+        public void TestCreateProjectAndVisuValidation()
+        {
+            var preset = CodesysOperations.ResolveDevicePreset("control_win_x64", null, null, null, "3.5.22.20");
+            Assert.AreEqual(4096, preset.deviceType);
+            Assert.AreEqual("0000 0004", preset.deviceId);
+            Assert.AreEqual("3.5.22.20", preset.deviceVersion);
+
+            Assert.IsTrue(IsToolError(Call("{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"tools/call\",\"params\":{\"name\":\"create_project\",\"arguments\":{}}}")));
+            Assert.IsTrue(IsToolError(Call("{\"jsonrpc\":\"2.0\",\"id\":11,\"method\":\"tools/call\",\"params\":{\"name\":\"create_visualization\",\"arguments\":{}}}")));
+        }
+
+        [TestMethod]
+        public void TestVisuToolValidation()
+        {
+            Assert.IsTrue(IsToolError(Call("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"export_visu_xml\",\"arguments\":{}}}")));
+            Assert.IsTrue(IsToolError(Call("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"inspect_visu_bindings\",\"arguments\":{}}}")));
+            Assert.IsTrue(IsToolError(Call("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"import_visu_xml\",\"arguments\":{}}}")));
+        }
+    }
+}

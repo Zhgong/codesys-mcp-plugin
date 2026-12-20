@@ -24,7 +24,7 @@ jobs:
         shell: powershell
         run: |
           Write-Host "Running Public Repository Leak Check for $($env:GITHUB_REPOSITORY)..."
-          $forbidden = @("wiki", "roadmap", "docs/internal", ".private")
+          $forbidden = @("wiki", "roadmap", "docs/internal", ".private", "tests")
           $leaked = @()
           foreach ($dir in $forbidden) {
             if (Test-Path $dir) {

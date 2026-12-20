@@ -29,11 +29,70 @@ if not LOG_FILE:
     LOG_FILE = os.path.join(DEFAULT_LOG_DIR, "session_debug.log")
 os.environ["CODESYS_MCP_LOG_FILE"] = LOG_FILE
 
+def _rollover_log_if_needed(log_path):
+    try:
+        if not os.path.exists(log_path):
+            return
+        max_mb = 10
+        raw_mb = os.environ.get("CODESYS_MCP_LOG_MAX_MB", "").strip()
+        if raw_mb:
+            try:
+                max_mb = max(1, min(100, int(raw_mb)))
+            except Exception:
+                max_mb = 10
+        max_files = 3
+        raw_files = os.environ.get("CODESYS_MCP_LOG_MAX_FILES", "").strip()
+        if raw_files:
+            try:
+                max_files = max(1, min(20, int(raw_files)))
+            except Exception:
+                max_files = 3
+
+        if os.path.getsize(log_path) < max_mb * 1024 * 1024:
+            return
+
+        oldest = "%s.%d" % (log_path, max_files)
+        if os.path.exists(oldest):
+            try:
+                os.remove(oldest)
+            except Exception:
+                pass
+        for i in range(max_files - 1, 0, -1):
+            src = "%s.%d" % (log_path, i)
+            dst = "%s.%d" % (log_path, i + 1)
+            if os.path.exists(src):
+                if os.path.exists(dst):
+                    try:
+                        os.remove(dst)
+                    except Exception:
+                        pass
+                try:
+                    os.rename(src, dst)
+                except Exception:
+                    pass
+        first_archive = "%s.1" % log_path
+        if os.path.exists(first_archive):
+            try:
+                os.remove(first_archive)
+            except Exception:
+                pass
+        os.rename(log_path, first_archive)
+
+        legacy_old = log_path + ".old"
+        if os.path.exists(legacy_old):
+            try:
+                os.remove(legacy_old)
+            except Exception:
+                pass
+    except Exception:
+        pass
+
 def log(msg):
     ts = time.strftime("%Y-%m-%d %H:%M:%S")
     line = "[%s] %s" % (ts, msg)
     print(line)
     try:
+        _rollover_log_if_needed(LOG_FILE)
         with open(LOG_FILE, "a") as f:
             f.write(line + "\n")
     except:
@@ -118,7 +177,13 @@ try:
     start_method = bootstrap_type.GetMethod("Start", param_types)
     param_values = System.Array[System.Object]([projects, system, online_obj, pipe_name])
     start_method.Invoke(None, param_values)
-    log("C# Native Pipe MCP Server v%s is live!" % server_version)
+    try:
+        active_pipe = bootstrap_type.GetProperty("ActivePipeName").GetValue(None, None)
+        if active_pipe:
+            pipe_name = str(active_pipe)
+    except Exception:
+        pass
+    log("C# Native Pipe MCP Server v%s is live on pipe: %s!" % (server_version, pipe_name))
 
     ui_present = False
     try:

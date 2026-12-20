@@ -81,6 +81,19 @@ namespace CodesysMcp
         public DateTime CreatedAt { get; set; }
     }
 
+    public class CreateProjectResult
+    {
+        public bool success { get; set; }
+        public string path { get; set; }
+        public string name { get; set; }
+        public string deviceName { get; set; }
+        public int deviceType { get; set; }
+        public string deviceId { get; set; }
+        public string deviceVersion { get; set; }
+        public string activeApplication { get; set; }
+        public string message { get; set; }
+    }
+
     public class PouDiffItem
     {
         public string name { get; set; }
@@ -150,6 +163,35 @@ namespace CodesysMcp
         public int errorCount { get; set; }
         public int warningCount { get; set; }
         public List<CompilerMessageResult> messages { get; set; } = new List<CompilerMessageResult>();
+    }
+
+    public class MovePouItemResult
+    {
+        public string name { get; set; }
+        public bool success { get; set; }
+        public string oldPath { get; set; }
+        public string newPath { get; set; }
+        public string error { get; set; }
+    }
+
+    public class MovePouResult
+    {
+        public bool success { get; set; }
+        public string targetFolder { get; set; }
+        public int movedCount { get; set; }
+        public int failedCount { get; set; }
+        public List<MovePouItemResult> items { get; set; } = new List<MovePouItemResult>();
+        public string message { get; set; }
+    }
+
+    public class RenamePouResult
+    {
+        public bool success { get; set; }
+        public string oldName { get; set; }
+        public string newName { get; set; }
+        public string oldPath { get; set; }
+        public string newPath { get; set; }
+        public string message { get; set; }
     }
 
     public static partial class CodesysOperations
@@ -272,6 +314,201 @@ namespace CodesysMcp
             });
         }
 
+        public static (int deviceType, string deviceId, string deviceVersion, string label) ResolveDevicePreset(
+            string preset,
+            int? deviceType,
+            string deviceId,
+            string deviceVersion,
+            string ideVersion)
+        {
+            string fallbackVer = !string.IsNullOrWhiteSpace(ideVersion) ? ideVersion.Trim() : "3.5.22.20";
+            string effectiveVer = !string.IsNullOrWhiteSpace(deviceVersion) ? deviceVersion.Trim() : fallbackVer;
+
+            if (deviceType.HasValue && !string.IsNullOrWhiteSpace(deviceId))
+            {
+                return (deviceType.Value, deviceId.Trim(), effectiveVer, $"Custom ({deviceType.Value} / {deviceId.Trim()})");
+            }
+
+            string p = string.IsNullOrWhiteSpace(preset) ? "control_win_x64" : preset.Trim().ToLowerInvariant();
+            switch (p)
+            {
+                case "control_win_x64":
+                case "win_x64":
+                case "codesys_control_win_v3_x64":
+                    return (4096, "0000 0004", effectiveVer, "CODESYS Control Win V3 x64");
+                case "control_win_x86":
+                case "control_win":
+                case "win_x86":
+                    return (4096, "0000 0002", effectiveVer, "CODESYS Control Win V3");
+                default:
+                    throw new ArgumentException($"Unknown device_preset '{preset}'. Supported: 'control_win_x64', 'control_win_x86', or pass explicit device_type + device_id.");
+            }
+        }
+
+        private const string DeviceObjectTypeGuid = "225bfe47-7336-4dbc-9419-4105a7c831fa";
+
+        private static object FindRootDeviceObject()
+        {
+            var proj = CodesysContext.PrimaryProject;
+            if (proj == null) return null;
+
+            var treeObj = proj as IScriptTreeObject ?? GetExtension<IScriptTreeObject>(CodesysContext.PrimaryProjectExtended);
+            if (treeObj != null)
+            {
+                var children = treeObj.get_children(false);
+                if (children != null)
+                {
+                    foreach (var child in children)
+                    {
+                        if (child?.BaseObject == null) continue;
+                        if (string.Equals(child.BaseObject.type.ToString(), DeviceObjectTypeGuid, StringComparison.OrdinalIgnoreCase))
+                        {
+                            return child;
+                        }
+                    }
+                }
+            }
+
+            return FindObjectByName("Device");
+        }
+
+        public static CreateProjectResult CreateProject(
+            string projectPath,
+            string devicePreset = "control_win_x64",
+            int? deviceType = null,
+            string deviceId = null,
+            string deviceVersion = null,
+            bool closeExisting = true)
+        {
+            if (string.IsNullOrWhiteSpace(projectPath))
+                throw new ArgumentException("Parameter 'path' is required.");
+
+            string targetPath = projectPath.Trim();
+            if (!targetPath.EndsWith(".project", StringComparison.OrdinalIgnoreCase))
+                targetPath += ".project";
+
+            if (closeExisting)
+            {
+                CloseProject();
+            }
+
+            return CodesysContext.RunOnPrimaryThread(() =>
+            {
+                if (CodesysContext.Projects == null)
+                    throw new InvalidOperationException("CodesysContext.Projects is not initialized.");
+
+                if (CodesysContext.PrimaryProject != null)
+                    throw new InvalidOperationException("A primary project is already open. Pass close_existing=true or close it first.");
+
+                string dir = Path.GetDirectoryName(targetPath);
+                if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+                {
+                    Directory.CreateDirectory(dir);
+                }
+
+                var env = CodesysIdeUiHelper.GetIdeEnvironmentInfo();
+                string templatePath = null;
+                if (!string.IsNullOrWhiteSpace(env.ideExePath))
+                {
+                    string exeDir = Path.GetDirectoryName(env.ideExePath);
+                    string cand1 = Path.GetFullPath(Path.Combine(exeDir, "..", "Templates", "Standard.project"));
+                    string cand2 = Path.Combine(exeDir, "Templates", "Standard.project");
+                    if (File.Exists(cand1)) templatePath = cand1;
+                    else if (File.Exists(cand2)) templatePath = cand2;
+                }
+
+                CodesysContext.LogToIde($"[CreateProject] Opening template ({templatePath ?? "Projects.create"}) -> {targetPath}");
+                if (templatePath != null)
+                {
+                    File.Copy(templatePath, targetPath, true);
+                    CodesysContext.Projects.open(targetPath);
+                }
+                else
+                {
+                    CodesysContext.Projects.create(targetPath, true);
+                }
+                CodesysContext.LogToIde("[CreateProject] Project opened.");
+
+                var target = ResolveDevicePreset(devicePreset, deviceType, deviceId, deviceVersion, env.ideVersion);
+                var devObj = FindRootDeviceObject();
+                if (devObj != null)
+                {
+                    var devExt = devObj as IScriptDeviceObject ?? GetExtension<IScriptDeviceObject>(devObj);
+                    if (devExt == null)
+                        throw new InvalidOperationException("Found root PLC device node but it does not implement IScriptDeviceObject.");
+                    var devBase = (devObj as IExtendedObject<IScriptObject>)?.BaseObject ?? devObj as IScriptObject;
+                    string existingName = devBase != null ? devBase.get_name() : string.Empty;
+                    CodesysContext.LogToIde($"[CreateProject] Updating device '{existingName}' -> ({target.deviceType}, '{target.deviceId}', '{target.deviceVersion}')");
+                    devExt.update(target.deviceType, target.deviceId, target.deviceVersion, null);
+                    CodesysContext.LogToIde("[CreateProject] Device updated.");
+                    if (devBase != null && !string.Equals(existingName, "Device", StringComparison.OrdinalIgnoreCase))
+                    {
+                        try
+                        {
+                            devBase.rename("Device");
+                            CodesysContext.LogToIde($"[CreateProject] Renamed device '{existingName}' -> 'Device'.");
+                        }
+                        catch (Exception rex)
+                        {
+                            CodesysContext.LogToIde($"[CreateProject] Device rename skipped: {rex.Message}");
+                        }
+                    }
+                }
+                else
+                {
+                    var projDevExt = GetExtension<IScriptProjectDeviceExtension>(CodesysContext.PrimaryProjectExtended);
+                    if (projDevExt != null)
+                    {
+                        CodesysContext.LogToIde($"[CreateProject] No root device found; adding 'Device' ({target.deviceType}, '{target.deviceId}', '{target.deviceVersion}')");
+                        projDevExt.add("Device", target.deviceType, target.deviceId, target.deviceVersion, null);
+                    }
+                }
+
+                var proj = CodesysContext.PrimaryProject;
+                if (proj != null)
+                {
+                    CodesysContext.LogToIde("[CreateProject] Saving project...");
+                    proj.save();
+                    CodesysContext.LogToIde("[CreateProject] Project saved.");
+                }
+
+                _snapshots.Clear();
+                _projectBaselines.Clear();
+                CodesysOnlineHelper.ClearDutMembersCache();
+                _autoBoundProjectPath = null;
+
+                var info = GetProjectInfo();
+                try
+                {
+                    EnsureDefaultMirrorForOpenProjectInternal();
+                }
+                catch (Exception ex)
+                {
+                    CodesysContext.LogToIde($"[CodesysMcp] Auto-mirror on create failed: {ex.Message}");
+                }
+                try
+                {
+                    InstanceRegistry.UpdateProject(System.Diagnostics.Process.GetCurrentProcess().Id, info?.name, info?.path);
+                }
+                catch { }
+                CodesysIdeUiHelper.EnsureIndicatorVisible();
+                CodesysContext.LogToIde("[CreateProject] Done.");
+
+                return new CreateProjectResult
+                {
+                    success = true,
+                    path = info?.path ?? targetPath,
+                    name = info?.name ?? Path.GetFileName(targetPath),
+                    deviceName = target.label,
+                    deviceType = target.deviceType,
+                    deviceId = target.deviceId,
+                    deviceVersion = target.deviceVersion,
+                    activeApplication = info?.activeApplication,
+                    message = $"Created project '{targetPath}' with device '{target.label}' (type={target.deviceType}, id='{target.deviceId}', version='{target.deviceVersion}')."
+                };
+            }, 120000);
+        }
+
         public static ProjectInfoResult OpenProject(string projectPath)
         {
             return CodesysContext.RunOnPrimaryThread(() =>
@@ -299,6 +536,11 @@ namespace CodesysMcp
                 {
                     CodesysContext.LogToIde($"[CodesysMcp] Auto-mirror on open failed: {ex.Message}");
                 }
+                try
+                {
+                    InstanceRegistry.UpdateProject(System.Diagnostics.Process.GetCurrentProcess().Id, info?.name, info?.path);
+                }
+                catch { }
                 CodesysIdeUiHelper.EnsureIndicatorVisible();
                 return info;
             }, 120000);
@@ -319,6 +561,11 @@ namespace CodesysMcp
                 _lastProjectFileWriteUtc = DateTime.MinValue;
                 SourceMirrorHelper.ClearIdeContentHashes();
                 SourceMirrorHelper.ClearMirrorDirectory();
+                try
+                {
+                    InstanceRegistry.UpdateProject(System.Diagnostics.Process.GetCurrentProcess().Id, string.Empty, string.Empty);
+                }
+                catch { }
                 CodesysIdeUiHelper.RefreshMirrorIndicator();
                 CodesysIdeUiHelper.EnsureIndicatorVisible();
                 return true;

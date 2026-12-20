@@ -25,6 +25,25 @@ namespace CodesysMcp
                 },
                 new
                 {
+                    name = "create_project",
+                    description = "Create a new CODESYS project from the IDE's Standard.project template and optionally switch the PLC device (defaults to 'control_win_x64').",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            path = new { type = "string", description = "Destination .project file path" },
+                            device_preset = new { type = "string", description = "Device preset: 'control_win_x64' (default) or 'control_win_x86'" },
+                            device_type = new { type = "integer", description = "Optional explicit CODESYS device type (e.g. 4096)" },
+                            device_id = new { type = "string", description = "Optional explicit CODESYS device ID (e.g. '0000 0004')" },
+                            device_version = new { type = "string", description = "Optional explicit device version (defaults to current IDE version)" },
+                            close_existing = new { type = "boolean", description = "Close currently open project before creating (default: true)" }
+                        },
+                        required = new[] { "path" }
+                    }
+                },
+                new
+                {
                     name = "close_project",
                     description = "Close the currently open CODESYS project.",
                     inputSchema = new
@@ -135,6 +154,39 @@ namespace CodesysMcp
                             parent = new { type = "string", description = "Parent folder or application path (optional)" }
                         },
                         required = new[] { "name" }
+                    }
+                },
+                new
+                {
+                    name = "move_pou",
+                    description = "Move one or more POUs, DUTs, GVLs, or folders into a target folder in the CODESYS project tree (with automatic .st mirror sync and cyclic/root move guards).",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            name = new { type = "string", description = "Single POU/object name to move (optional if 'names' is provided)" },
+                            names = new { type = "array", items = new { type = "string" }, description = "List of POU/object names to move in batch (optional if 'name' is provided)" },
+                            target_folder = new { type = "string", description = "Destination folder name or path relative to active application (e.g. 'Motion', 'App/Drivers', or 'Application')" },
+                            create_folder_if_missing = new { type = "boolean", description = "Auto-create target folder path if missing (default: true)" },
+                            index = new { type = "integer", description = "Insertion index inside target folder (-1 to append, default: -1)" }
+                        },
+                        required = new[] { "target_folder" }
+                    }
+                },
+                new
+                {
+                    name = "rename_pou",
+                    description = "Rename a POU, DUT, GVL, or folder in the CODESYS project tree (with IEC identifier validation and automatic .st mirror sync).",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            name = new { type = "string", description = "Current object name" },
+                            new_name = new { type = "string", description = "New valid IEC 61131-3 identifier" }
+                        },
+                        required = new[] { "name", "new_name" }
                     }
                 },
                 new
@@ -752,6 +804,125 @@ new
                             max_entries = new { type = "integer", description = "Maximum number of recent entries to return (defaults to 50, 0 for all)" },
                             save_to_path = new { type = "string", description = "Optional output file path to save/export log entries as XML" }
                         }
+                    }
+                },
+                new
+                {
+                    name = "list_codesys_instances",
+                    description = "List all live CODESYS IDE instances registered on this machine (pid, pipeName, ideVersion, projectName, projectPath, uiMode).",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new { }
+                    }
+                },
+                new
+                {
+                    name = "switch_codesys_instance",
+                    description = "Hot-switch the active CodesysMcpCli Stdio bridge connection to another running CODESYS IDE instance by pipe_name, pid, or project_contains.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            pipe_name = new { type = "string", description = "Target Named Pipe name (e.g. 'codesys_mcp_pipe_12345')." },
+                            pid = new { type = "integer", description = "Target CODESYS process ID (resolved via instances.json)." },
+                            project_contains = new { type = "string", description = "Case-insensitive substring matching projectName or projectPath in instances.json." }
+                        }
+                    }
+                },
+                new
+                {
+                    name = "list_visualizations",
+                    description = "List all Visualization, VisualizationManager, WebVisu, TargetVisu, GlobalTextList, and GlobalImagePool objects in the active CODESYS project.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new { }
+                    }
+                },
+                new
+                {
+                    name = "export_visu_xml",
+                    description = "Export a CODESYS Visualization (or related Visu object) to native XML (.export) using IScriptObject2.export_native.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            visu_name = new { type = "string", description = "Visualization object name (e.g. 'Visualization')" },
+                            output_path = new { type = "string", description = "Optional destination .export XML path (defaults to temp file)" },
+                            recursive = new { type = "boolean", description = "Export child objects recursively (default: auto — true for VisualizationManager or objects with children, false for leaf objects)" }
+                        },
+                        required = new[] { "visu_name" }
+                    }
+                },
+                new
+                {
+                    name = "inspect_visu_bindings",
+                    description = "Inspect PLC variable bindings and static text labels inside a Visualization by exporting it via native XML or reading an existing exported XML file.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            visu_name = new { type = "string", description = "Visualization object name to export and inspect (optional if xml_path is provided)" },
+                            xml_path = new { type = "string", description = "Path to an already exported native Visu XML file (works offline)" }
+                        }
+                    }
+                },
+                new
+                {
+                    name = "import_visu_xml",
+                    description = "Safely import a native CODESYS Visualization XML (.export) file back into the project using IScriptObject2.import_native (validates XML and resolves conflicts automatically without modal popups).",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            xml_path = new { type = "string", description = "Path to the native .export XML file to import" },
+                            parent = new { type = "string", description = "Optional target container path/name (defaults to active Application)" },
+                            overwrite = new { type = "boolean", description = "Automatically replace existing conflicting objects without popup (default: true)" }
+                        },
+                        required = new[] { "xml_path" }
+                    }
+                },
+                new
+                {
+                    name = "create_visualization",
+                    description = "Create a new native CODESYS Visualization screen declaratively with labels, dynamic value displays (TextVariable), and toggle buttons (ToggleVariable), then import it without popups.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            visu_name = new { type = "string", description = "Name of the new Visualization object (e.g. 'VisuCounter')" },
+                            width = new { type = "integer", description = "Canvas width in pixels (default: 800)" },
+                            height = new { type = "integer", description = "Canvas height in pixels (default: 600)" },
+                            parent = new { type = "string", description = "Optional target container name/path (defaults to active Application)" },
+                            overwrite = new { type = "boolean", description = "Overwrite existing Visualization with same name (default: true)" },
+                            controls = new
+                            {
+                                type = "array",
+                                description = "List of controls to place on the canvas",
+                                items = new
+                                {
+                                    type = "object",
+                                    properties = new
+                                    {
+                                        type = new { type = "string", description = "Control type: 'label', 'display', or 'toggle_button'" },
+                                        text = new { type = "string", description = "Display text or format string (e.g. 'Counter: %d', 'Start / Stop')" },
+                                        variable = new { type = "string", description = "Bound IEC variable expression (e.g. 'PLC_PRG.diCounter', 'PLC_PRG.xStart')" },
+                                        x = new { type = "integer", description = "Left position in px" },
+                                        y = new { type = "integer", description = "Top position in px" },
+                                        width = new { type = "integer", description = "Control width in px" },
+                                        height = new { type = "integer", description = "Control height in px" },
+                                        font_size = new { type = "integer", description = "Font size (default: 12)" }
+                                    }
+                                }
+                            }
+                        },
+                        required = new[] { "visu_name" }
                     }
                 }
             };

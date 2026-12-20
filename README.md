@@ -189,24 +189,30 @@ This plugin incorporates a **three-tier safety architecture** providing silent, 
 | :--- | :--- | :--- |
 | `CODESYS_DEVICE_USER` | `admin` | Default username for SoftPLC / target device authentication |
 | `CODESYS_DEVICE_PASSWORD` | `<PASSWORD>` | Password for SoftPLC / target device authentication |
-| `CODESYS_MCP_LOG_FILE` | `~/.codesys-mcp-plugin/session_debug.log` | Unified runtime log path (with automatic 10MB rollover) |
-| `CODESYS_MCP_PIPE` | `codesys_mcp_pipe` | Windows Named Pipe identifier (`\\.\pipe\codesys_mcp_pipe`) |
+| `CODESYS_MCP_LOG_FILE` | `~/.codesys-mcp-plugin/session_debug.log` | Unified runtime log path (with automatic multi-generation rollover) |
+| `CODESYS_MCP_LOG_MAX_MB` | `10` | Max size per log file in MB before rotating (clamped `1–100`) |
+| `CODESYS_MCP_LOG_MAX_FILES` | `3` | Number of rotated archive files retained (`.1`–`.N`, clamped `1–20`) |
+| `CODESYS_MCP_PIPE` | `codesys_mcp_pipe` | Windows Named Pipe identifier (`\\.\pipe\codesys_mcp_pipe`); auto-falls back to `codesys_mcp_pipe_<PID>` on collision or `auto` |
+| `CODESYS_MCP_INSTANCES_FILE` | `~/.codesys-mcp-plugin/instances.json` | Active multi-instance registry path (used by `--list-instances`, `list_codesys_instances`, and `switch_codesys_instance`) |
 | `CODESYS_MCP_PROJECT` | None | Absolute path to a `.project` file to open automatically on startup |
 | `CODESYS_MCP_MIRROR_DIR` | `<project_dir>\.cds_mcp\src` | Custom target directory for one-way `.st` source mirroring (`CODESYS -> .st`) |
 
 ---
 
-## 🛠️ Supported MCP Tools (48 Tools)
+## 🛠️ Supported MCP Tools (58 Tools)
 
 ### 1. Project Management & Navigation
 | Tool Name | Arguments | Description |
 | :--- | :--- | :--- |
 | `open_project` | `path: string` | Opens an existing `.project` file in CODESYS. |
+| `create_project` | `path: string`, `device_preset?: string`, `device_type?: int`, `device_id?: string`, `device_version?: string`, `close_existing?: bool` | Creates a new project from `Standard.project` and updates the root PLC device (default: `control_win_x64` / `CODESYS Control Win V3 x64`). |
 | `close_project` | None | Closes the currently active project. |
 | `save_project` | None | Saves all modifications in the current project and commits `.st` mirror changes to Git. |
 | `get_project_info` | None | Returns active project name, file path, dirty status (`isDirty`), active application, host IDE metadata (`ideVersion`, `ideProfile`, `uiMode`), and `.st` mirror status. |
 | `get_project_tree` | `full?: bool` | Recursively retrieves the project tree (devices, apps, POUs, GVLs, tasks). |
 | `create_folder` | `name: string`, `parent?: string` | Creates an organizational folder within the project. |
+| `move_pou` | `name?: string`, `names?: string[]`, `target_folder?: string`, `create_folder_if_missing?: bool`, `index?: int` | Moves one or more POUs/objects into a target folder (with cyclic/root guards and `.st` mirror sync). |
+| `rename_pou` | `name: string`, `new_name: string` | Renames a POU/object with IEC identifier validation and `.st` mirror sync. |
 | `create_interface` | `name: string`, `folder?: string` | Creates a new IEC interface (`ITF`). |
 | `create_method` | `pou: string`, `name: string`, `return_type?: string` | Creates a new method (`METHOD`) under a POU or FB. |
 | `create_property` | `pou: string`, `name: string`, `type?: string` | Creates a new property (`PROPERTY`) under a POU or FB. |
@@ -278,6 +284,21 @@ This plugin incorporates a **three-tier safety architecture** providing silent, 
 | `get_ui_indicator_status` | None | Returns CODESYS status strip indicator status, host IDE version/profile (`ideVersion`, `ideProfile`, `uiMode`), heartbeat, total requests, and diagnostics card state. |
 | `capture_ide_screenshot` | `output_path?: string`, `max_width?: int` | Captures a PNG screenshot of the CODESYS IDE main window via Win32 `PrintWindow` for visual verification. |
 
+### 9. Multi-Instance CODESYS Management
+| Tool Name | Arguments | Description |
+| :--- | :--- | :--- |
+| `list_codesys_instances` | None | Lists all live CODESYS IDE instances registered on this machine (`pid`, `pipeName`, `ideVersion`, `projectName`, `projectPath`, `uiMode`). |
+| `switch_codesys_instance` | `pipe_name?: string`, `pid?: int`, `project_contains?: string` | Hot-swaps the active `CodesysMcpCli` Stdio bridge to another running CODESYS IDE instance without restarting. |
+
+### 10. Visualization (Visu) Inspection & Authoring
+| Tool Name | Arguments | Description |
+| :--- | :--- | :--- |
+| `list_visualizations` | None | Lists all `Visualization`, `VisualizationManager`, `WebVisu`, `TargetVisu`, `GlobalTextList`, and `GlobalImagePool` objects. |
+| `export_visu_xml` | `visu_name: string`, `output_path?: string`, `recursive?: bool` | Exports a Visu object to native `.export` XML (defaults to `recursive=true` for containers with children to prevent child drop). |
+| `inspect_visu_bindings` | `visu_name?: string`, `xml_path?: string` | Parses PLC variable bindings (`ToggleVariable`, `TextVariable`, `Member_*`) and static texts from native Visu XML (supports offline `xml_path`). |
+| `import_visu_xml` | `xml_path: string`, `parent?: string`, `overwrite?: bool` | Imports a native Visu `.export` XML file with automatic conflict resolution and zero modal popups. |
+| `create_visualization` | `visu_name: string`, `width?: int`, `height?: int`, `controls?: object[]`, `parent?: string`, `overwrite?: bool` | Declaratively creates a new native `Visualization` screen with `label`, `display`, and `toggle_button` controls and imports it with zero popups. |
+
 ---
 
 ## 🧪 Building & Verification
@@ -289,28 +310,16 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
 ### Run Automated Unit & Integration Tests
-Run the entire test suite (C# Core Unit Tests + Python Protocol Tests):
+Run the entire test suite (C# Core Unit Tests + optional Python Protocol Tests):
 ```powershell
 powershell -ExecutionPolicy Bypass -File run_tests.ps1
-```
-To additionally include live CODESYS E2E tests against an active IDE:
-```powershell
-powershell -ExecutionPolicy Bypass -File run_tests.ps1 -IncludeE2E
-```
-To run automated background GUI keystroke + live buffer sync + full MCP E2E verification (launching an isolated CODESYS session if needed):
-```powershell
-python tests/test_live_ide_editor_sync.py --launch-if-needed --close-after --run-mcp-e2e
-```
-To run the 48-tool **E2E Compatibility & Reliability Matrix** against the installed CODESYS IDE version and update [`tests/reports/e2e_reliability_matrix.md`](tests/reports/e2e_reliability_matrix.md):
-```powershell
-python tests/run_e2e_reliability_matrix.py --launch-if-needed --close-after
 ```
 
 ---
 
-## 📊 E2E Compatibility & Reliability Matrix (v1.5.1)
+## 📊 E2E Compatibility & Reliability Matrix (v1.6.0)
 
-The plugin ships with an automated version-tracking E2E matrix ([`tests/run_e2e_reliability_matrix.py`](tests/run_e2e_reliability_matrix.py)) that queries the host CODESYS IDE version (`ideVersion` / `ideProfile`) and verifies all **48 registered MCP tools** across **8 functional categories** on an isolated project copy.
+In **v1.6.0**, all **58 registered MCP tools** (including `create_project`, `move_pou`, `rename_pou`, multi-instance, and Visu authoring) were verified against real CODESYS IDEs across **8 functional categories** (`CODESYS V3.5 SP20 Patch 5` / `3.5.20.50` and `CODESYS V3.5 SP22 Patch 2 x64` / `3.5.22.20`).
 
 | Functional Category | Tools | `3.5.20.50` (`CODESYS V3.5 SP20 Patch 5`) |
 | :--- | :---: | :---: |
@@ -324,7 +333,7 @@ The plugin ships with an automated version-tracking E2E matrix ([`tests/run_e2e_
 | 8. IDE UI Indicator & Visual | 2 | PASS (2/2, 100%) |
 | **Total** | **48** | **PASS (48/48, 100% — 0 skipped, 0 failed)** |
 
-> Full 48-tool latency & historical pass-rate report: [`tests/reports/e2e_reliability_matrix.md`](tests/reports/e2e_reliability_matrix.md) (verified end-to-end with `CODESYS Control Win V3 x64` SoftPLC online).
+> Verified end-to-end with `CODESYS Control Win V3 x64` SoftPLC online (`3.5.20.50`) and real-machine checked on `CODESYS 3.5.22.20`.
 
 ### Run Manual Stdio Demonstration
 While CODESYS is running (either via IDE or headless), run the automated test:

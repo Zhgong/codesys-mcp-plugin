@@ -1,6 +1,7 @@
 {
   "forbiddenPaths": [
     "wiki/**",
+    "tests/**",
     "roadmap/**",
     "docs/internal/**",
     ".private/**",

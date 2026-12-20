@@ -104,5 +104,64 @@ namespace CodesysMcpTests
             Assert.IsNotNull(prop, "CompilerMessageResult must have a 'category' property");
             Assert.AreEqual(typeof(string), prop.PropertyType, "'category' property must be of type string");
         }
+
+        [TestMethod]
+        public void TestResolveMessageCategoryGuid_DefaultScriptAndGuidParsing()
+        {
+            var method = typeof(CodesysContext).GetMethod("ResolveMessageCategoryGuid", BindingFlags.Public | BindingFlags.Static);
+            Assert.IsNotNull(method, "CodesysContext.ResolveMessageCategoryGuid should exist");
+
+            Func<string, Guid?> resolve = cat => (Guid?)method.Invoke(null, new object[] { null, cat });
+
+            Assert.AreEqual(CodesysContext.ScriptMessagesCategoryGuid, resolve(null));
+            Assert.AreEqual(CodesysContext.ScriptMessagesCategoryGuid, resolve(""));
+            Assert.AreEqual(CodesysContext.ScriptMessagesCategoryGuid, resolve("script"));
+            Assert.AreEqual(CodesysContext.ScriptMessagesCategoryGuid, resolve("script message"));
+            Assert.AreEqual(CodesysContext.ScriptMessagesCategoryGuid, resolve("Script Messages"));
+
+            var customGuid = new Guid("d4129827-8acf-4df7-8782-9bb8df720749");
+            Assert.AreEqual(customGuid, resolve("d4129827-8acf-4df7-8782-9bb8df720749"));
+            Assert.AreEqual(customGuid, resolve("{d4129827-8acf-4df7-8782-9bb8df720749}"));
+            Assert.IsNull(resolve("NonExistentCategory"));
+        }
+
+        [TestMethod]
+        public void TestFormatScriptMessage_WithAndWithoutErrorNumber()
+        {
+            Assert.AreEqual("[Information] Bootstrap complete", CodesysContext.FormatScriptMessageText("Information", null, 0, "Bootstrap complete"));
+            Assert.AreEqual("[Error] C123: Unknown identifier", CodesysContext.FormatScriptMessageText("Error", "C", 123, "Unknown identifier"));
+            Assert.AreEqual("[Warning] 42: Check value", CodesysContext.FormatScriptMessageText("Warning", "", 42, "Check value"));
+        }
+
+        [TestMethod]
+        public void TestMcpIdeMessageImplementsIMessageContract()
+        {
+            var method = typeof(CodesysContext).GetMethod("CreateIdeMessage", BindingFlags.Public | BindingFlags.Static);
+            Assert.IsNotNull(method, "CodesysContext.CreateIdeMessage should exist");
+            var sevParamType = method.GetParameters()[1].ParameterType;
+            object warningSev = Enum.Parse(sevParamType, "Warning");
+            object msg = method.Invoke(null, new object[] { "[CodesysMcp] Hello IDE", warningSev });
+            Assert.IsNotNull(msg);
+            Assert.AreEqual("[CodesysMcp] Hello IDE", msg.GetType().GetProperty("Text").GetValue(msg, null));
+            Assert.AreEqual(warningSev, msg.GetType().GetProperty("Severity").GetValue(msg, null));
+            Assert.AreEqual(Guid.Empty, msg.GetType().GetProperty("ObjectGuid").GetValue(msg, null));
+            Assert.AreEqual(0, msg.GetType().GetProperty("ProjectHandle").GetValue(msg, null));
+            Assert.AreEqual(0L, msg.GetType().GetProperty("Position").GetValue(msg, null));
+        }
+
+        [TestMethod]
+        public void TestResolveSeverityHandlesUintUnderlyingEnum()
+        {
+            var method = typeof(CodesysContext).GetMethod("ResolveSeverity", BindingFlags.Public | BindingFlags.Static);
+            Assert.IsNotNull(method, "CodesysContext.ResolveSeverity should exist");
+
+            Assert.AreEqual("FatalError", method.Invoke(null, new object[] { 1 }).ToString());
+            Assert.AreEqual("Error", method.Invoke(null, new object[] { 2 }).ToString());
+            Assert.AreEqual("Warning", method.Invoke(null, new object[] { 4 }).ToString());
+            Assert.AreEqual("Information", method.Invoke(null, new object[] { 8 }).ToString());
+            Assert.AreEqual("Text", method.Invoke(null, new object[] { 16 }).ToString());
+            Assert.AreEqual("Information", method.Invoke(null, new object[] { 999 }).ToString());
+            Assert.AreEqual("Information", method.Invoke(null, new object[] { -1 }).ToString());
+        }
     }
 }

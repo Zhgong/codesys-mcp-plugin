@@ -1,6 +1,7 @@
 # .publicignore - Files and directories excluded from the public open-source repository
 # Internal wikis, development roadmaps, and business plans
 wiki/
+tests/
 roadmap/
 docs/internal/
 .private/

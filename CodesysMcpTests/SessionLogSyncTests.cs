@@ -107,7 +107,7 @@ namespace CodesysMcpTests
         public void TestLogFileRollOverAtSizeLimit()
         {
             string tempLog = Path.Combine(Path.GetTempPath(), "codesys_mcp_rollover_" + Guid.NewGuid().ToString("N") + ".log");
-            string oldLog = tempLog + ".old";
+            string archive1 = tempLog + ".1";
             Environment.SetEnvironmentVariable("CODESYS_MCP_LOG_FILE", tempLog);
 
             try
@@ -120,11 +120,11 @@ namespace CodesysMcpTests
 
                 CodesysContext.LogToIde("[NEW_SESSION] Message after rollover");
 
-                Assert.IsTrue(File.Exists(oldLog), "Rollover should create .old archived file");
+                Assert.IsTrue(File.Exists(archive1), "Rollover should create .1 archived file");
                 Assert.IsTrue(File.Exists(tempLog), "Active log file should still exist");
 
-                var oldInfo = new FileInfo(oldLog);
-                Assert.IsTrue(oldInfo.Length >= 10 * 1024 * 1024, "Old log should retain archived data");
+                var oldInfo = new FileInfo(archive1);
+                Assert.IsTrue(oldInfo.Length >= 10 * 1024 * 1024, "Archive .1 should retain archived data");
 
                 var newInfo = new FileInfo(tempLog);
                 Assert.IsTrue(newInfo.Length < 1024 * 100, "New active log should be small and reset");
@@ -136,7 +136,133 @@ namespace CodesysMcpTests
             {
                 Environment.SetEnvironmentVariable("CODESYS_MCP_LOG_FILE", null);
                 if (File.Exists(tempLog)) { try { File.Delete(tempLog); } catch { } }
-                if (File.Exists(oldLog)) { try { File.Delete(oldLog); } catch { } }
+                if (File.Exists(archive1)) { try { File.Delete(archive1); } catch { } }
+            }
+        }
+
+        [TestMethod]
+        public void TestLogRotationConfigEnvVarsAndClamping()
+        {
+            string origMb = Environment.GetEnvironmentVariable("CODESYS_MCP_LOG_MAX_MB");
+            string origFiles = Environment.GetEnvironmentVariable("CODESYS_MCP_LOG_MAX_FILES");
+            long? origOverride = CodesysContext.MaxLogSizeBytesOverride;
+            CodesysContext.MaxLogSizeBytesOverride = null;
+
+            try
+            {
+                Environment.SetEnvironmentVariable("CODESYS_MCP_LOG_MAX_MB", null);
+                Environment.SetEnvironmentVariable("CODESYS_MCP_LOG_MAX_FILES", null);
+                Assert.AreEqual(10L * 1024L * 1024L, CodesysContext.ResolveMaxLogSizeBytes());
+                Assert.AreEqual(3, CodesysContext.ResolveMaxLogFiles());
+
+                Environment.SetEnvironmentVariable("CODESYS_MCP_LOG_MAX_MB", "5");
+                Environment.SetEnvironmentVariable("CODESYS_MCP_LOG_MAX_FILES", "7");
+                Assert.AreEqual(5L * 1024L * 1024L, CodesysContext.ResolveMaxLogSizeBytes());
+                Assert.AreEqual(7, CodesysContext.ResolveMaxLogFiles());
+
+                Environment.SetEnvironmentVariable("CODESYS_MCP_LOG_MAX_MB", "0");
+                Environment.SetEnvironmentVariable("CODESYS_MCP_LOG_MAX_FILES", "0");
+                Assert.AreEqual(1L * 1024L * 1024L, CodesysContext.ResolveMaxLogSizeBytes());
+                Assert.AreEqual(1, CodesysContext.ResolveMaxLogFiles());
+
+                Environment.SetEnvironmentVariable("CODESYS_MCP_LOG_MAX_MB", "-5");
+                Environment.SetEnvironmentVariable("CODESYS_MCP_LOG_MAX_FILES", "99");
+                Assert.AreEqual(1L * 1024L * 1024L, CodesysContext.ResolveMaxLogSizeBytes());
+                Assert.AreEqual(20, CodesysContext.ResolveMaxLogFiles());
+
+                Environment.SetEnvironmentVariable("CODESYS_MCP_LOG_MAX_MB", "500");
+                Environment.SetEnvironmentVariable("CODESYS_MCP_LOG_MAX_FILES", "abc");
+                Assert.AreEqual(100L * 1024L * 1024L, CodesysContext.ResolveMaxLogSizeBytes());
+                Assert.AreEqual(3, CodesysContext.ResolveMaxLogFiles());
+
+                Environment.SetEnvironmentVariable("CODESYS_MCP_LOG_MAX_MB", "abc");
+                Assert.AreEqual(10L * 1024L * 1024L, CodesysContext.ResolveMaxLogSizeBytes());
+            }
+            finally
+            {
+                CodesysContext.MaxLogSizeBytesOverride = origOverride;
+                Environment.SetEnvironmentVariable("CODESYS_MCP_LOG_MAX_MB", origMb);
+                Environment.SetEnvironmentVariable("CODESYS_MCP_LOG_MAX_FILES", origFiles);
+            }
+        }
+
+        [TestMethod]
+        public void TestMultiGenerationLogRotationAndPruning()
+        {
+            string tempLog = Path.Combine(Path.GetTempPath(), "codesys_mcp_multirot_" + Guid.NewGuid().ToString("N") + ".log");
+            string origLog = Environment.GetEnvironmentVariable("CODESYS_MCP_LOG_FILE");
+            string origFiles = Environment.GetEnvironmentVariable("CODESYS_MCP_LOG_MAX_FILES");
+            long? origOverride = CodesysContext.MaxLogSizeBytesOverride;
+
+            try
+            {
+                Environment.SetEnvironmentVariable("CODESYS_MCP_LOG_FILE", tempLog);
+                Environment.SetEnvironmentVariable("CODESYS_MCP_LOG_MAX_FILES", "3");
+                CodesysContext.MaxLogSizeBytesOverride = 200;
+
+                string payload = new string('X', 220);
+                for (int i = 0; i < 6; i++)
+                {
+                    CodesysContext.LogToIde($"[ROT_{i}] {payload}");
+                }
+
+                Assert.IsTrue(File.Exists(tempLog), "Active log should exist");
+                Assert.IsTrue(File.Exists(tempLog + ".1"), "Archive .1 should exist");
+                Assert.IsTrue(File.Exists(tempLog + ".2"), "Archive .2 should exist");
+                Assert.IsTrue(File.Exists(tempLog + ".3"), "Archive .3 should exist");
+                Assert.IsFalse(File.Exists(tempLog + ".4"), "Archive .4 must NOT exist when MAX_FILES=3");
+
+                Environment.SetEnvironmentVariable("CODESYS_MCP_LOG_MAX_FILES", "1");
+                CodesysContext.LogToIde($"[ROT_PRUNE] {payload}");
+
+                Assert.IsTrue(File.Exists(tempLog + ".1"), "Archive .1 should remain after pruning to 1");
+                Assert.IsFalse(File.Exists(tempLog + ".2"), "Archive .2 should be pruned when MAX_FILES=1");
+                Assert.IsFalse(File.Exists(tempLog + ".3"), "Archive .3 should be pruned when MAX_FILES=1");
+            }
+            finally
+            {
+                CodesysContext.MaxLogSizeBytesOverride = origOverride;
+                Environment.SetEnvironmentVariable("CODESYS_MCP_LOG_FILE", origLog);
+                Environment.SetEnvironmentVariable("CODESYS_MCP_LOG_MAX_FILES", origFiles);
+                if (File.Exists(tempLog)) { try { File.Delete(tempLog); } catch { } }
+                for (int i = 1; i <= 5; i++)
+                {
+                    string f = tempLog + "." + i;
+                    if (File.Exists(f)) { try { File.Delete(f); } catch { } }
+                }
+            }
+        }
+
+        [TestMethod]
+        public void TestLegacyOldFileCleanedUpOnRollover()
+        {
+            string tempLog = Path.Combine(Path.GetTempPath(), "codesys_mcp_legacy_" + Guid.NewGuid().ToString("N") + ".log");
+            string legacyOld = tempLog + ".old";
+            string archive1 = tempLog + ".1";
+            string origLog = Environment.GetEnvironmentVariable("CODESYS_MCP_LOG_FILE");
+            long? origOverride = CodesysContext.MaxLogSizeBytesOverride;
+
+            try
+            {
+                Environment.SetEnvironmentVariable("CODESYS_MCP_LOG_FILE", tempLog);
+                CodesysContext.MaxLogSizeBytesOverride = 128;
+
+                File.WriteAllText(tempLog, new string('A', 200));
+                File.WriteAllText(legacyOld, "legacy archive");
+
+                CodesysContext.LogToIde("[LEGACY_CLEAN] Trigger rollover");
+
+                Assert.IsTrue(File.Exists(archive1), "Archive .1 should be created");
+                Assert.IsFalse(File.Exists(legacyOld), "Legacy .old archive should be deleted on rollover");
+            }
+            finally
+            {
+                CodesysContext.MaxLogSizeBytesOverride = origOverride;
+                Environment.SetEnvironmentVariable("CODESYS_MCP_LOG_FILE", origLog);
+                foreach (var f in new[] { tempLog, legacyOld, archive1 })
+                {
+                    if (File.Exists(f)) { try { File.Delete(f); } catch { } }
+                }
             }
         }
     }

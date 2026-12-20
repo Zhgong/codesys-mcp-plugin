@@ -359,6 +359,17 @@ namespace CodesysMcp
                     if (!args.ContainsKey("path")) throw new ArgumentException("Parameter 'path' is required.");
                     return CodesysOperations.OpenProject(args["path"].ToString());
 
+                case "create_project":
+                    if (!args.ContainsKey("path") || string.IsNullOrWhiteSpace(args["path"]?.ToString()))
+                        throw new ArgumentException("Parameter 'path' is required.");
+                    string cpPath = args["path"].ToString();
+                    string cpPreset = args.ContainsKey("device_preset") ? args["device_preset"]?.ToString() : "control_win_x64";
+                    int? cpType = (args.ContainsKey("device_type") && args["device_type"] != null) ? (int?)Convert.ToInt32(args["device_type"]) : null;
+                    string cpDevId = args.ContainsKey("device_id") ? args["device_id"]?.ToString() : null;
+                    string cpDevVer = args.ContainsKey("device_version") ? args["device_version"]?.ToString() : null;
+                    bool cpClose = !args.ContainsKey("close_existing") || Convert.ToBoolean(args["close_existing"]);
+                    return CodesysOperations.CreateProject(cpPath, cpPreset, cpType, cpDevId, cpDevVer, cpClose);
+
                 case "close_project":
                     return new { closed = CodesysOperations.CloseProject() };
 
@@ -488,6 +499,28 @@ namespace CodesysMcp
                     string fParent = args.ContainsKey("parent") ? args["parent"]?.ToString() : null;
                     var createdFolder = CodesysOperations.CreateFolder(fName, fParent);
                     return new { success = createdFolder != null, name = fName, parent = fParent };
+                case "move_pou":
+                    var mvNames = new List<string>();
+                    if (args.ContainsKey("name") && !string.IsNullOrWhiteSpace(args["name"]?.ToString()))
+                    {
+                        mvNames.Add(args["name"].ToString().Trim());
+                    }
+                    if (args.ContainsKey("names") && args["names"] is System.Collections.IEnumerable mvEnum && !(args["names"] is string))
+                    {
+                        foreach (var elem in mvEnum)
+                        {
+                            string s = elem?.ToString();
+                            if (!string.IsNullOrWhiteSpace(s)) mvNames.Add(s.Trim());
+                        }
+                    }
+                    string mvTarget = args.ContainsKey("target_folder") ? args["target_folder"]?.ToString() : null;
+                    bool mvCreate = !args.ContainsKey("create_folder_if_missing") || Convert.ToBoolean(args["create_folder_if_missing"]);
+                    int mvIndex = args.ContainsKey("index") ? Convert.ToInt32(args["index"]) : -1;
+                    return CodesysOperations.MovePou(mvNames, mvTarget, mvCreate, mvIndex);
+                case "rename_pou":
+                    string rnOld = args.ContainsKey("name") ? args["name"]?.ToString() : null;
+                    string rnNew = args.ContainsKey("new_name") ? args["new_name"]?.ToString() : null;
+                    return CodesysOperations.RenamePou(rnOld, rnNew);
                 case "create_interface":
                     string itfName = args.ContainsKey("name") ? args["name"]?.ToString() : null;
                     string itfParent = args.ContainsKey("parent") ? args["parent"]?.ToString() : null;
@@ -648,6 +681,74 @@ namespace CodesysMcp
 
                 case "get_ui_indicator_status":
                     return CodesysOperations.GetUiIndicatorStatus();
+
+                case "list_codesys_instances":
+                    var liveInstances = InstanceRegistry.ListLiveInstances(ServerBootstrap.ActivePipeName);
+                    return new
+                    {
+                        activePipe = ServerBootstrap.ActivePipeName,
+                        count = liveInstances.Count,
+                        instances = liveInstances
+                    };
+
+                case "switch_codesys_instance":
+                    return new
+                    {
+                        switched = false,
+                        activePipe = ServerBootstrap.ActivePipeName,
+                        message = "Instance switching is handled directly by CodesysMcpCli.exe Stdio bridge. Connect through CodesysMcpCli.exe or target the desired Named Pipe directly."
+                    };
+
+                case "list_visualizations":
+                    return CodesysOperations.ListVisualizations();
+
+                case "export_visu_xml":
+                    string evName = args.ContainsKey("visu_name") ? args["visu_name"]?.ToString() : null;
+                    string evOut = args.ContainsKey("output_path") ? args["output_path"]?.ToString() : null;
+                    bool? evRec = (args.ContainsKey("recursive") && args["recursive"] != null)
+                        ? (bool?)Convert.ToBoolean(args["recursive"])
+                        : null;
+                    return CodesysOperations.ExportVisuXml(evName, evOut, evRec);
+
+                case "inspect_visu_bindings":
+                    string ivName = args.ContainsKey("visu_name") ? args["visu_name"]?.ToString() : null;
+                    string ivPath = args.ContainsKey("xml_path") ? args["xml_path"]?.ToString() : null;
+                    return CodesysOperations.InspectVisuBindings(ivName, ivPath);
+
+                case "import_visu_xml":
+                    string imPath = args.ContainsKey("xml_path") ? args["xml_path"]?.ToString() : null;
+                    string imParent = args.ContainsKey("parent") ? args["parent"]?.ToString() : null;
+                    bool imOverwrite = !args.ContainsKey("overwrite") || Convert.ToBoolean(args["overwrite"]);
+                    return CodesysOperations.ImportVisuXml(imPath, imParent, imOverwrite);
+
+                case "create_visualization":
+                    string cvName = args.ContainsKey("visu_name") ? args["visu_name"]?.ToString() : null;
+                    int cvWidth = (args.ContainsKey("width") && args["width"] != null) ? Convert.ToInt32(args["width"]) : 800;
+                    int cvHeight = (args.ContainsKey("height") && args["height"] != null) ? Convert.ToInt32(args["height"]) : 600;
+                    string cvParent = args.ContainsKey("parent") ? args["parent"]?.ToString() : null;
+                    bool cvOverwrite = !args.ContainsKey("overwrite") || Convert.ToBoolean(args["overwrite"]);
+                    var cvControls = new List<VisuControlSpec>();
+                    if (args.ContainsKey("controls") && args["controls"] is System.Collections.IEnumerable cvEnum)
+                    {
+                        foreach (var item in cvEnum)
+                        {
+                            if (item is Dictionary<string, object> cd)
+                            {
+                                cvControls.Add(new VisuControlSpec
+                                {
+                                    type = cd.ContainsKey("type") && cd["type"] != null ? cd["type"].ToString() : "label",
+                                    text = cd.ContainsKey("text") && cd["text"] != null ? cd["text"].ToString() : string.Empty,
+                                    variable = cd.ContainsKey("variable") && cd["variable"] != null ? cd["variable"].ToString() : string.Empty,
+                                    x = cd.ContainsKey("x") && cd["x"] != null ? Convert.ToInt32(cd["x"]) : 20,
+                                    y = cd.ContainsKey("y") && cd["y"] != null ? Convert.ToInt32(cd["y"]) : 20,
+                                    width = cd.ContainsKey("width") && cd["width"] != null ? Convert.ToInt32(cd["width"]) : 180,
+                                    height = cd.ContainsKey("height") && cd["height"] != null ? Convert.ToInt32(cd["height"]) : 40,
+                                    fontSize = cd.ContainsKey("font_size") && cd["font_size"] != null ? Convert.ToInt32(cd["font_size"]) : 12
+                                });
+                            }
+                        }
+                    }
+                    return CodesysOperations.CreateVisualization(cvName, cvWidth, cvHeight, cvControls, cvParent, cvOverwrite);
 
                 case "capture_ide_screenshot":
                     string capPath = args.ContainsKey("output_path") ? args["output_path"]?.ToString() : null;

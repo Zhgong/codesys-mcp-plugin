@@ -180,7 +180,8 @@ $detCliArgs = if ($csc -notlike "*Microsoft.NET\Framework*\v4.0.30319\csc.exe") 
 $cliRefs = @(
     (Join-Path $framework "mscorlib.dll"),
     (Join-Path $framework "System.dll"),
-    (Join-Path $framework "System.Core.dll")
+    (Join-Path $framework "System.Core.dll"),
+    (Join-Path $framework "System.Web.Extensions.dll")
 ) | ForEach-Object { "/reference:`"$_`"" }
 
 Write-Host "Compiling CodesysMcpCli.exe (v$version)..."

@@ -128,7 +128,10 @@ namespace CodesysMcpTests
                 typeof(DeviceLogonCredentialTests),
                 typeof(SourceMirrorTests),
                 typeof(V150FeaturesTests),
-                typeof(IdeVersionMatrixTests)
+                typeof(IdeVersionMatrixTests),
+                typeof(PouOrganizationTests),
+                typeof(InstanceRegistryTests),
+                typeof(VisuHelperTests)
             };
 
             int passed = 0;

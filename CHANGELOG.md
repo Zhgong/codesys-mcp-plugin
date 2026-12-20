@@ -2,6 +2,31 @@
 
 All notable changes to the `codesys-mcp-plugin` (CODESYS Native C# Stdio MCP Server) project will be documented in this file.
 
+## [1.6.0] - 2026-12-20
+
+### Added
+- **Project Creation (`create_project`)**:
+  - Creates a new project from the host IDE's `Standard.project` template and updates the root PLC device in-place (matched by Device TypeGuid `225bfe47-7336-4dbc-9419-4105a7c831fa`, renaming `PLCWinNT` to `Device`) with presets `control_win_x64` (`4096` / `0000 0004`) and `control_win_x86` (`4096` / `0000 0002`).
+- **Visualization (Visu) Inspection & Authoring Suite (#24)**:
+  - `list_visualizations`: Lists `Visualization` (including `f18bec89-9fef-401d-9953-2f11739a6808`), `VisualizationManager`, `WebVisu`, `TargetVisu`, `GlobalTextList`, and `GlobalImagePool`.
+  - `export_visu_xml`: Native `.export` XML export with automatic container protection (`recursive=true` by default for `VisualizationManager` or nodes with children, plus explicit warning when `recursive=false` would drop children).
+  - `inspect_visu_bindings`: Parses both `<v n="...">` / `<Single Name="...">` formats and native CODESYS `VisualElementList` entries (`ToggleVariable`, `TextVariable`, qualified `Member_*` bindings, and static texts).
+  - `import_visu_xml`: Zero-popup native XML import via `McpNativeImportHandler : INativeImportHandler` (`overwrite=true/false`).
+  - `create_visualization`: Declaratively builds native UTF-8 (no BOM) CODESYS `Visualization` XML with `label`, `display`, and `toggle_button` controls and imports it without modal dialogs.
+- **Multi-Instance CODESYS Support (#23)**:
+  - Automatic collision-free pipe naming (`codesys_mcp_pipe` -> `codesys_mcp_pipe_<PID>`), cross-process mutex-guarded `~/.codesys-mcp-plugin/instances.json` registry with dead-PID pruning, `CodesysMcpCli.exe --list-instances`, and MCP tools `list_codesys_instances` + `switch_codesys_instance` (live pipe hot-swap).
+- **POU Folder Organization (#22)**:
+  - Added `move_pou` (single/batch, `target_folder`, `create_folder_if_missing`, `index`) and `rename_pou` using native `IScriptObject.move` / `rename` with IEC identifier validation, protected root guards, cyclic move guards, and `.st` mirror sync.
+- **Configurable Session Log Rotation (#21)**:
+  - Multi-generation rollover controlled by `CODESYS_MCP_LOG_MAX_MB` (default `10`, range `1–100`) and `CODESYS_MCP_LOG_MAX_FILES` (default `3`, range `1–20`), with `.1`..`.N` shifting, pruning, and legacy `.old` cleanup.
+
+### Fixed
+- **CODESYS 3.5.22.20 `get_ide_messages` Hang & IDE Runtime Logging (#20)**:
+  - Switched `GetIdeMessages` to `ISystem3.get_message_objects(Guid, Severity)` to prevent infinite hang on `CODESYS 3.5.22.20`.
+  - Fixed `Severity` `UInt32` `Enum.IsDefined` bug via `ResolveSeverity(int)` and routed runtime logs to `SystemInstances.MessageStorageOrNull` (`Script Messages`).
+
+Total registered MCP tools: **58**. Automated test suite: **187 C# + 11 Python PASS**.
+
 ## [1.5.1] - 2026-11-26
 
 ### Added

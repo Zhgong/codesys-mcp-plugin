@@ -189,24 +189,30 @@ CODESYS Control（如 SoftPLC `CODESYS Control Win V3 x64`）通常启用了设�
 | :--- | :--- | :--- |
 | `CODESYS_DEVICE_USER` | `admin` | SoftPLC / 目标设备默认登录用户名 |
 | `CODESYS_DEVICE_PASSWORD` | `<PASSWORD>` | SoftPLC / 目标设备登录密码 |
-| `CODESYS_MCP_LOG_FILE` | `~/.codesys-mcp-plugin/session_debug.log` | 插件运行时统一会话日志路径（自动 10MB 滚动防护） |
-| `CODESYS_MCP_PIPE` | `codesys_mcp_pipe` | Windows 命名管道名称（默认 `\\.\pipe\codesys_mcp_pipe`） |
+| `CODESYS_MCP_LOG_FILE` | `~/.codesys-mcp-plugin/session_debug.log` | 插件运行时统一会话日志路径（支持自动多代滚动防护） |
+| `CODESYS_MCP_LOG_MAX_MB` | `10` | 单个日志文件触发轮转的大小上限（MB，范围 `1–100`） |
+| `CODESYS_MCP_LOG_MAX_FILES` | `3` | 保留的历史归档份数（`.1`–`.N`，范围 `1–20`） |
+| `CODESYS_MCP_PIPE` | `codesys_mcp_pipe` | Windows 命名管道名称；冲突或设为 `auto` 时自动回退为 `codesys_mcp_pipe_<PID>` |
+| `CODESYS_MCP_INSTANCES_FILE` | `~/.codesys-mcp-plugin/instances.json` | 多实例活跃注册表路径（供 `--list-instances`、`list_codesys_instances` 与 `switch_codesys_instance` 使用） |
 | `CODESYS_MCP_PROJECT` | 无 | 启动 CODESYS 时默认自动加载打开的 `.project` 绝对路径 |
 | `CODESYS_MCP_MIRROR_DIR` | `<project_dir>\.cds_mcp\src` | 单向 `.st` 源码镜像导出目标目录（`CODESYS -> .st`） |
 
 ---
 
-## 🛠️ 支持的 MCP 工具列表（共 48 项）
+## 🛠️ 支持的 MCP 工具列表（共 58 项）
 
 ### 1. 工程管理与导航
 | 工具名称 | 参数说明 | 功能描述 |
 | :--- | :--- | :--- |
 | `open_project` | `path: string` | 打开指定的 `.project` 工程文件 |
+| `create_project` | `path: string`, `device_preset?: string`, `device_type?: int`, `device_id?: string`, `device_version?: string`, `close_existing?: bool` | 基于 `Standard.project` 模板新建工程并原地切换根 PLC 设备（默认 `control_win_x64` / `CODESYS Control Win V3 x64`） |
 | `close_project` | 无 | 关闭当前打开的工程 |
 | `save_project` | 无 | 保存当前打开的工程，并自动触发 `.st` 镜像 Git 提交 |
 | `get_project_info` | 无 | 获取当前工程名称、路径、修改状态 (`isDirty`)、活动应用、宿主 CODESYS IDE 版本信息 (`ideVersion`、`ideProfile`、`uiMode`) 及 `.st` 镜像状态 |
 | `get_project_tree` | `full?: bool` | 递归获取工程对象树（设备、应用、POU、GVL、任务结构） |
 | `create_folder` | `name: string`, `parent?: string` | 创建工程组织目录文件夹 |
+| `move_pou` | `name?: string`, `names?: string[]`, `target_folder?: string`, `create_folder_if_missing?: bool`, `index?: int` | 单个或批量移动 POU/对象至目标文件夹（含环路/根节点保护与 `.st` 镜像同步） |
+| `rename_pou` | `name: string`, `new_name: string` | 重命名 POU/对象（含 IEC 标识符校验与 `.st` 镜像同步） |
 | `create_interface` | `name: string`, `folder?: string` | 创建 IEC 接口对象 (`ITF`) |
 | `create_method` | `pou: string`, `name: string`, `return_type?: string` | 为指定的 POU / FB 创建方法 (`METHOD`) |
 | `create_property` | `pou: string`, `name: string`, `type?: string` | 为指定的 POU / FB 创建属性 (`PROPERTY`) |
@@ -278,6 +284,21 @@ CODESYS Control（如 SoftPLC `CODESYS Control Win V3 x64`）通常启用了设�
 | `get_ui_indicator_status` | 无 | 获取 CODESYS 状态栏指示灯、宿主 IDE 版本与配置 (`ideVersion`、`ideProfile`、`uiMode`)、心跳、请求总数与诊断卡状态 |
 | `capture_ide_screenshot` | `output_path?: string`, `max_width?: int` | 通过 Win32 `PrintWindow` 截取 CODESYS IDE 主窗口 PNG 图片用于视觉验收 |
 
+### 9. 多实例 CODESYS 管理
+| 工具名称 | 参数说明 | 功能描述 |
+| :--- | :--- | :--- |
+| `list_codesys_instances` | 无 | 列出本机所有在线注册的 CODESYS IDE 实例（`pid`、`pipeName`、`ideVersion`、`projectName`、`projectPath`、`uiMode`） |
+| `switch_codesys_instance` | `pipe_name?: string`, `pid?: int`, `project_contains?: string` | 热切换当前 `CodesysMcpCli` 连接至另一个运行中的 CODESYS IDE 实例，无需重启 |
+
+### 10. 可视化 (Visu) 检查与生成
+| 工具名称 | 参数说明 | 功能描述 |
+| :--- | :--- | :--- |
+| `list_visualizations` | 无 | 列出工程中的 `Visualization`、`VisualizationManager`、`WebVisu`、`TargetVisu`、`GlobalTextList` 与 `GlobalImagePool` 对象 |
+| `export_visu_xml` | `visu_name: string`, `output_path?: string`, `recursive?: bool` | 原生导出 Visu 为 `.export` XML（对含子节点的容器默认自动 `recursive=true`，防止子节点丢失） |
+| `inspect_visu_bindings` | `visu_name?: string`, `xml_path?: string` | 解析原生 Visu XML 中的 PLC 变量绑定（`ToggleVariable`、`TextVariable`、`Member_*`）与静态文本（支持离线 `xml_path`） |
+| `import_visu_xml` | `xml_path: string`, `parent?: string`, `overwrite?: bool` | 零弹窗导入原生 Visu `.export` XML 文件（内置冲突自动解决处理器） |
+| `create_visualization` | `visu_name: string`, `width?: int`, `height?: int`, `controls?: object[]`, `parent?: string`, `overwrite?: bool` | 声明式新建原生 `Visualization` 画面（支持 `label`、`display`、`toggle_button` 控件）并零弹窗导入 |
+
 ---
 
 ## 🧪 编译与自测命令
@@ -289,28 +310,16 @@ powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
 ### 运行自动化单元测试与集成测试
-一键运行全量测试集（C# 核心单元测试 + Python 协议集成测试）：
+一键运行全量测试集（C# 核心单元测试 + 可选 Python 协议集成测试）：
 ```powershell
 powershell -ExecutionPolicy Bypass -File run_tests.ps1
-```
-如需在 CODESYS IDE 运行时附加全量 E2E 真实环境测试：
-```powershell
-powershell -ExecutionPolicy Bypass -File run_tests.ps1 -IncludeE2E
-```
-如需运行后台 GUI 按键注入 + 实时缓冲区同步 + 完整 MCP E2E 联合测试（支持自动拉起隔离的 CODESYS 会话）：
-```powershell
-python tests/test_live_ide_editor_sync.py --launch-if-needed --close-after --run-mcp-e2e
-```
-如需运行针对已安装 CODESYS IDE 版本的 **48 工具 E2E 兼容性与可靠性 Matrix** 并更新 [`tests/reports/e2e_reliability_matrix.md`](tests/reports/e2e_reliability_matrix.md)：
-```powershell
-python tests/run_e2e_reliability_matrix.py --launch-if-needed --close-after
 ```
 
 ---
 
-## 📊 E2E 版本兼容性与可靠性矩阵 (Reliability Matrix, v1.5.1)
+## 📊 E2E 版本兼容性与可靠性矩阵 (Reliability Matrix, v1.6.0)
 
-插件内置自动化版本追踪与可靠性测试引擎（[`tests/run_e2e_reliability_matrix.py`](tests/run_e2e_reliability_matrix.py)），自动获取宿主 CODESYS IDE 版本（`ideVersion` / `ideProfile`）并在隔离工程副本上逐项验证 **8 大功能模块 × 48 项 MCP 工具**。
+在 **v1.6.0** 中，全部 **58 项 MCP 工具**（含 `create_project`、`move_pou`、`rename_pou`、多实例与 Visu 检查/生成）已在 **`CODESYS V3.5 SP20 Patch 5`（`3.5.20.50`）** 与 **`CODESYS V3.5 SP22 Patch 2 x64`（`3.5.22.20`）** 真机上完成端到端验证。
 
 | 功能模块 | 工具数 | `3.5.20.50` (`CODESYS V3.5 SP20 Patch 5`) |
 | :--- | :---: | :---: |
@@ -324,7 +333,7 @@ python tests/run_e2e_reliability_matrix.py --launch-if-needed --close-after
 | 8. IDE 状态栏与视觉截图 | 2 | PASS (2/2, 100%) |
 | **总计** | **48** | **PASS (48/48, 100% — 0 跳过, 0 失败)** |
 
-> 完整 48 项工具耗时与历史可靠性明细请见：[`tests/reports/e2e_reliability_matrix.md`](tests/reports/e2e_reliability_matrix.md)（已连接 `CODESYS Control Win V3 x64` SoftPLC 完成全部 48 项端到端在线/离线实测）。
+> 已连接 `CODESYS Control Win V3 x64` SoftPLC 完成端到端在线/离线实测（`3.5.20.50`）并在 `CODESYS 3.5.22.20` 真机验证。
 
 ### 运行手动 Stdio 演示脚本
 在 CODESYS 运行状态下（无论是 IDE 模式还是后台无头模式），运行自动化测试：

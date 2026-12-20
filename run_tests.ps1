@@ -126,17 +126,22 @@ if ($csharpExit -ne 0) {
     Write-Error "C# Unit Tests failed!"
 }
 
-# 3. Run Python Integration Tests
+# 3. Run Python Integration Tests (when tests/ directory is present)
 Write-Host "`n>>> [Step 3/3] Running Python Protocol Integration Tests..." -ForegroundColor Yellow
 $origLoc = Get-Location
 try {
     Set-Location $Root
-    if ($IncludeE2E) {
-        python -m unittest discover tests -v
+    if (Test-Path (Join-Path $Root "tests\test_cli_protocol.py")) {
+        if ($IncludeE2E) {
+            python -m unittest discover tests -v
+        } else {
+            python -m unittest tests/test_cli_protocol.py -v
+        }
+        $pythonExit = $LASTEXITCODE
     } else {
-        python -m unittest tests/test_cli_protocol.py -v
+        Write-Host "   [SKIP] Python tests/ directory not present; skipping Step 3/3." -ForegroundColor Gray
+        $pythonExit = 0
     }
-    $pythonExit = $LASTEXITCODE
 } finally {
     Set-Location $origLoc
 }

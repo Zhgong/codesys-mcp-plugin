@@ -30,11 +30,12 @@ namespace CodesysMcpTests
 
             var tools = result["tools"] as ArrayList;
             Assert.IsNotNull(tools, "tools array should not be null");
-            Assert.AreEqual(48, tools.Count, "Expected exactly 48 registered tools");
+            Assert.AreEqual(58, tools.Count, "Expected exactly 58 registered tools");
 
             var expectedTools = new HashSet<string>
             {
                 "open_project",
+                "create_project",
                 "close_project",
                 "get_project_info",
                 "get_project_tree",
@@ -42,6 +43,8 @@ namespace CodesysMcpTests
                 "write_pou",
                 "edit_pou",
                 "create_folder",
+                "move_pou",
+                "rename_pou",
                 "create_interface",
                 "create_method",
                 "create_property",
@@ -81,7 +84,14 @@ namespace CodesysMcpTests
                 "read_plc_logs",
                 "setup_device_logger",
                 "inject_code_log",
-                "read_device_log"
+                "read_device_log",
+                "list_codesys_instances",
+                "switch_codesys_instance",
+                "list_visualizations",
+                "export_visu_xml",
+                "inspect_visu_bindings",
+                "import_visu_xml",
+                "create_visualization"
             };
 
             foreach (Dictionary<string, object> tool in tools)

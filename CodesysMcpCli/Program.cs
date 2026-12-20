@@ -1,15 +1,17 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.IO.Pipes;
 using System.Reflection;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Web.Script.Serialization;
 
 [assembly: AssemblyTitle("CodesysMcpCli")]
-[assembly: AssemblyVersion("1.5.1.0")]
-[assembly: AssemblyFileVersion("1.5.1.0")]
+[assembly: AssemblyVersion("1.6.0.0")]
+[assembly: AssemblyFileVersion("1.6.0.0")]
 
 namespace CodesysMcpCli
 {
@@ -170,6 +172,72 @@ namespace CodesysMcpCli
             return i > start;
         }
 
+        private sealed class CliInstanceRecord
+        {
+            public int pid { get; set; }
+            public string pipeName { get; set; }
+            public string ideVersion { get; set; }
+            public string ideProfile { get; set; }
+            public string uiMode { get; set; }
+            public string projectName { get; set; }
+            public string projectPath { get; set; }
+            public string startedAtUtc { get; set; }
+            public string updatedAtUtc { get; set; }
+            public bool isCurrent { get; set; }
+        }
+
+        private static string ResolveInstancesFilePath()
+        {
+            string envPath = Environment.GetEnvironmentVariable("CODESYS_MCP_INSTANCES_FILE");
+            if (!string.IsNullOrWhiteSpace(envPath)) return envPath.Trim();
+            string userHome = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            if (!string.IsNullOrWhiteSpace(userHome))
+            {
+                return Path.Combine(userHome, ".codesys-mcp-plugin", "instances.json");
+            }
+            return Path.Combine(Path.GetTempPath(), "codesys-mcp-plugin", "instances.json");
+        }
+
+        private static bool IsPidAlive(int pid)
+        {
+            if (pid <= 0) return false;
+            try
+            {
+                using (var p = Process.GetProcessById(pid))
+                {
+                    return p != null && !p.HasExited;
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static List<CliInstanceRecord> LoadLiveInstances(string currentPipe = null)
+        {
+            var live = new List<CliInstanceRecord>();
+            string path = ResolveInstancesFilePath();
+            if (!File.Exists(path)) return live;
+            try
+            {
+                var serializer = new JavaScriptSerializer();
+                string raw = File.ReadAllText(path, new UTF8Encoding(false));
+                if (string.IsNullOrWhiteSpace(raw)) return live;
+                var parsed = serializer.Deserialize<List<CliInstanceRecord>>(raw);
+                if (parsed == null) return live;
+                foreach (var rec in parsed)
+                {
+                    if (rec == null || string.IsNullOrWhiteSpace(rec.pipeName) || !IsPidAlive(rec.pid)) continue;
+                    rec.isCurrent = !string.IsNullOrEmpty(currentPipe) &&
+                                    string.Equals(rec.pipeName, currentPipe, StringComparison.OrdinalIgnoreCase);
+                    live.Add(rec);
+                }
+            }
+            catch { }
+            return live;
+        }
+
         static int Main(string[] args)
         {
             if (args != null && args.Length > 0 && (args[0] == "--version" || args[0] == "-v"))
@@ -178,6 +246,20 @@ namespace CodesysMcpCli
                 string verStr = ver.Revision > 0 ? ver.ToString(4) : ver.ToString(3);
                 Console.WriteLine("CodesysMcpCli v" + verStr);
                 return 0;
+            }
+
+            if (args != null)
+            {
+                foreach (var a in args)
+                {
+                    if (a == "--list-instances")
+                    {
+                        var serializer = new JavaScriptSerializer();
+                        var list = LoadLiveInstances();
+                        Console.WriteLine(serializer.Serialize(list));
+                        return 0;
+                    }
+                }
             }
 
             string pipeName = ResolvePipeName(args);
@@ -212,10 +294,11 @@ namespace CodesysMcpCli
 
         private sealed class PipeBridgeSession : IDisposable
         {
-            private readonly string _pipeName;
+            private string _pipeName;
             private readonly int _reconnectWaitMs;
             private readonly int _heartbeatMs;
             private readonly int _drainTimeoutMs;
+            private readonly JavaScriptSerializer _json = new JavaScriptSerializer();
 
             private readonly object _stateLock = new object();
             private readonly object _pendingLock = new object();
@@ -277,6 +360,11 @@ namespace CodesysMcpCli
                     {
                         if (string.IsNullOrWhiteSpace(inputLine)) continue;
 
+                        if (TryHandleSwitchInstanceCommand(inputLine))
+                        {
+                            continue;
+                        }
+
                         string requestIdToken;
                         bool hasId = TryExtractTopLevelJsonRpcId(inputLine, out requestIdToken);
                         if (hasId)
@@ -309,6 +397,173 @@ namespace CodesysMcpCli
                         }
                         catch (OperationCanceledException) { }
                     }
+                }
+            }
+
+            private bool TryHandleSwitchInstanceCommand(string inputLine)
+            {
+                if (inputLine.IndexOf("switch_codesys_instance", StringComparison.Ordinal) < 0)
+                {
+                    return false;
+                }
+
+                Dictionary<string, object> req;
+                try
+                {
+                    req = _json.Deserialize<Dictionary<string, object>>(inputLine);
+                }
+                catch
+                {
+                    return false;
+                }
+
+                if (req == null || !req.ContainsKey("method") || !string.Equals(req["method"]?.ToString(), "tools/call", StringComparison.Ordinal))
+                {
+                    return false;
+                }
+
+                var paramDict = req.ContainsKey("params") ? req["params"] as Dictionary<string, object> : null;
+                if (paramDict == null || !string.Equals(paramDict.ContainsKey("name") ? paramDict["name"]?.ToString() : null, "switch_codesys_instance", StringComparison.Ordinal))
+                {
+                    return false;
+                }
+
+                object idVal = req.ContainsKey("id") ? req["id"] : null;
+                var argsDict = paramDict.ContainsKey("arguments") ? paramDict["arguments"] as Dictionary<string, object> : new Dictionary<string, object>();
+
+                string reqPipe = argsDict != null && argsDict.ContainsKey("pipe_name") ? argsDict["pipe_name"]?.ToString() : null;
+                string reqProj = argsDict != null && argsDict.ContainsKey("project_contains") ? argsDict["project_contains"]?.ToString() : null;
+                int? reqPid = null;
+                if (argsDict != null && argsDict.ContainsKey("pid") && argsDict["pid"] != null)
+                {
+                    int parsedPid;
+                    if (int.TryParse(argsDict["pid"].ToString(), out parsedPid)) reqPid = parsedPid;
+                }
+
+                var live = LoadLiveInstances(_pipeName);
+                CliInstanceRecord matched = null;
+                string targetPipe = null;
+
+                if (!string.IsNullOrWhiteSpace(reqPipe))
+                {
+                    targetPipe = reqPipe.Trim();
+                    foreach (var rec in live)
+                    {
+                        if (string.Equals(rec.pipeName, targetPipe, StringComparison.OrdinalIgnoreCase))
+                        {
+                            matched = rec;
+                            break;
+                        }
+                    }
+                }
+                else if (reqPid.HasValue)
+                {
+                    foreach (var rec in live)
+                    {
+                        if (rec.pid == reqPid.Value)
+                        {
+                            matched = rec;
+                            targetPipe = rec.pipeName;
+                            break;
+                        }
+                    }
+                }
+                else if (!string.IsNullOrWhiteSpace(reqProj))
+                {
+                    string needle = reqProj.Trim();
+                    foreach (var rec in live)
+                    {
+                        if ((rec.projectName != null && rec.projectName.IndexOf(needle, StringComparison.OrdinalIgnoreCase) >= 0) ||
+                            (rec.projectPath != null && rec.projectPath.IndexOf(needle, StringComparison.OrdinalIgnoreCase) >= 0))
+                        {
+                            matched = rec;
+                            targetPipe = rec.pipeName;
+                            break;
+                        }
+                    }
+                }
+
+                if (string.IsNullOrWhiteSpace(targetPipe))
+                {
+                    WriteMcpToolResponse(idVal, isError: true, payload: new
+                    {
+                        switched = false,
+                        activePipe = _pipeName,
+                        message = "No matching live CODESYS instance found. Pass 'pipe_name', 'pid', or 'project_contains'."
+                    });
+                    return true;
+                }
+
+                NamedPipeClientStream newPipe = ConnectToCodesysPipe(targetPipe, maxAttempts: 5);
+                if (newPipe == null)
+                {
+                    WriteMcpToolResponse(idVal, isError: true, payload: new
+                    {
+                        switched = false,
+                        activePipe = _pipeName,
+                        targetPipe = targetPipe,
+                        message = "Failed to connect to target CODESYS Named Pipe: " + targetPipe
+                    });
+                    return true;
+                }
+
+                string prevPipe;
+                NamedPipeClientStream oldPipe;
+                CancellationTokenSource oldCts;
+                lock (_stateLock)
+                {
+                    prevPipe = _pipeName;
+                    oldPipe = _activePipe;
+                    oldCts = _connCts;
+
+                    _pipeName = targetPipe;
+                    _activePipe = newPipe;
+                    _connCts = new CancellationTokenSource();
+                    _pendingHeartbeatId = null;
+                    _lastActivityUtc = DateTime.UtcNow;
+                    _connectedEvent.Set();
+                }
+
+                try { oldCts?.Cancel(); } catch { }
+                try { oldPipe?.Dispose(); } catch { }
+
+                if (matched != null) matched.isCurrent = true;
+                WriteMcpToolResponse(idVal, isError: false, payload: new
+                {
+                    switched = true,
+                    previousPipe = prevPipe,
+                    activePipe = targetPipe,
+                    instance = matched,
+                    message = "Switched active CODESYS bridge to pipe '" + targetPipe + "'."
+                });
+                return true;
+            }
+
+            private void WriteMcpToolResponse(object idVal, bool isError, object payload)
+            {
+                string text = _json.Serialize(payload);
+                var resp = new Dictionary<string, object>
+                {
+                    ["jsonrpc"] = "2.0",
+                    ["id"] = idVal,
+                    ["result"] = new Dictionary<string, object>
+                    {
+                        ["isError"] = isError,
+                        ["content"] = new object[]
+                        {
+                            new Dictionary<string, object>
+                            {
+                                ["type"] = "text",
+                                ["text"] = text
+                            }
+                        }
+                    }
+                };
+                string jsonLine = _json.Serialize(resp);
+                lock (_stdoutLock)
+                {
+                    Console.Out.WriteLine(jsonLine);
+                    Console.Out.Flush();
                 }
             }
 
@@ -420,6 +675,13 @@ namespace CodesysMcpCli
                         PumpConnection(pipe, connToken);
                         bool exitingCleanly = _stdinEof && !HasPendingRequests();
                         ForceDisconnectPipe(pipe, quiet: exitingCleanly, failPendingRequests: !_shutdownCts.IsCancellationRequested, reason: "Named Pipe disconnected");
+                        lock (_stateLock)
+                        {
+                            if (_activePipe != null && !ReferenceEquals(_activePipe, pipe))
+                            {
+                                continue;
+                            }
+                        }
                     }
 
                     if (_shutdownCts.IsCancellationRequested || (_stdinEof && !HasPendingRequests()))
