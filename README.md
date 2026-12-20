@@ -317,9 +317,9 @@ powershell -ExecutionPolicy Bypass -File run_tests.ps1
 
 ---
 
-## 📊 E2E Compatibility & Reliability Matrix (v1.6.0)
+## 📊 E2E Compatibility & Reliability Matrix (v1.6.1)
 
-In **v1.6.0**, all **58 registered MCP tools** (including `create_project`, `move_pou`, `rename_pou`, multi-instance, and Visu authoring) were verified against real CODESYS IDEs across **8 functional categories** (`CODESYS V3.5 SP20 Patch 5` / `3.5.20.50` and `CODESYS V3.5 SP22 Patch 2 x64` / `3.5.22.20`).
+In **v1.6.1**, all **58 registered MCP tools** (including `create_project`, `move_pou`, `rename_pou`, multi-instance, and native HMI Visu authoring with real `Button`, `Lamp`, `Textfield`, `Switch`, `BarDisplay`, `ProgressBar`, `Checkbox`, and `Slider` controls) were verified against real CODESYS IDEs across **8 functional categories** (`CODESYS V3.5 SP20 Patch 5` / `3.5.20.50` and `CODESYS V3.5 SP22 Patch 2 x64` / `3.5.22.20`).
 
 | Functional Category | Tools | `3.5.20.50` (`CODESYS V3.5 SP20 Patch 5`) |
 | :--- | :---: | :---: |

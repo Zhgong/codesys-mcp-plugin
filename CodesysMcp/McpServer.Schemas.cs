@@ -890,7 +890,7 @@ new
                 new
                 {
                     name = "create_visualization",
-                    description = "Create a new native CODESYS Visualization screen declaratively with labels, dynamic value displays (TextVariable), and toggle buttons (ToggleVariable), then import it without popups.",
+                    description = "Create a new native CODESYS Visualization screen declaratively using real native HMI controls (Button, Label, TextField, Lamp, Switches, BarDisplay, ProgressBar, Checkbox, Slider, shapes) via ScriptDriverVisualization & VisualElem APIs on CODESYS 3.5.20 and 3.5.22 (with automatic XML fallback).",
                     inputSchema = new
                     {
                         type = "object",
@@ -904,15 +904,18 @@ new
                             controls = new
                             {
                                 type = "array",
-                                description = "List of controls to place on the canvas",
+                                description = "List of native controls to place on the canvas",
                                 items = new
                                 {
                                     type = "object",
                                     properties = new
                                     {
-                                        type = new { type = "string", description = "Control type: 'label', 'display', or 'toggle_button'" },
+                                        type = new { type = "string", description = "Native control type: 'button', 'toggle_button', 'label', 'textfield', 'display', 'lamp', 'push_switch', 'push_switch_led', 'rocker_switch', 'power_switch', 'rotary_switch', 'dip_switch', 'rectangle', 'rounded_rectangle', 'ellipse', 'bar_display', 'progress_bar', 'checkbox', or 'slider'" },
                                         text = new { type = "string", description = "Display text or format string (e.g. 'Counter: %d', 'Start / Stop')" },
                                         variable = new { type = "string", description = "Bound IEC variable expression (e.g. 'PLC_PRG.diCounter', 'PLC_PRG.xStart')" },
+                                        action = new { type = "string", description = "Input action for buttons: 'toggle', 'tap', 'st_code', 'write_variable', or 'none' (defaults to 'toggle' for toggle_button/button with variable)" },
+                                        st_code = new { type = "string", description = "ST code snippet executed on click when action='st_code' (e.g. 'PLC_PRG.diCounter := 0;')" },
+                                        properties = new { type = "object", description = "Optional dictionary of native CODESYS set_property(path, value) overrides" },
                                         x = new { type = "integer", description = "Left position in px" },
                                         y = new { type = "integer", description = "Top position in px" },
                                         width = new { type = "integer", description = "Control width in px" },

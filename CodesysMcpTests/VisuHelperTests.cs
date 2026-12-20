@@ -267,5 +267,190 @@ namespace CodesysMcpTests
             Assert.IsTrue(IsToolError(Call("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"inspect_visu_bindings\",\"arguments\":{}}}")));
             Assert.IsTrue(IsToolError(Call("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"import_visu_xml\",\"arguments\":{}}}")));
         }
+
+        [TestMethod]
+        public void TestResolveNativeVisuControlMappings()
+        {
+            var btn = CodesysOperations.ResolveNativeVisuControl("button");
+            Assert.AreEqual("Button", btn.EnumName);
+            Assert.AreEqual("VisuFbElemButton", btn.RepositoryTypeName);
+
+            var toggleBtn = CodesysOperations.ResolveNativeVisuControl("toggle_button");
+            Assert.AreEqual("Button", toggleBtn.EnumName);
+            Assert.AreEqual("toggle", toggleBtn.DefaultAction);
+
+            var lbl = CodesysOperations.ResolveNativeVisuControl("label");
+            Assert.IsNull(lbl.EnumName);
+            Assert.AreEqual("VisuFbElemTextfield", lbl.RepositoryTypeName);
+            Assert.AreEqual("Rectangle", lbl.FallbackEnumName);
+
+            var tf = CodesysOperations.ResolveNativeVisuControl("textfield");
+            Assert.IsNull(tf.EnumName);
+            Assert.AreEqual("VisuFbElemTextfield", tf.RepositoryTypeName);
+
+            var disp = CodesysOperations.ResolveNativeVisuControl("display");
+            Assert.AreEqual("VisuFbElemTextfield", disp.RepositoryTypeName);
+
+            var lamp = CodesysOperations.ResolveNativeVisuControl("lamp");
+            Assert.AreEqual("Lamp", lamp.EnumName);
+            Assert.IsTrue(lamp.UsesValueVariable);
+
+            Assert.AreEqual("PushSwitch", CodesysOperations.ResolveNativeVisuControl("push_switch").EnumName);
+            Assert.AreEqual("PushSwitchLed", CodesysOperations.ResolveNativeVisuControl("push_switch_led").EnumName);
+            Assert.AreEqual("RockerSwitch", CodesysOperations.ResolveNativeVisuControl("rocker_switch").EnumName);
+            Assert.AreEqual("PowerSwitch", CodesysOperations.ResolveNativeVisuControl("power_switch").EnumName);
+            Assert.AreEqual("Rectangle", CodesysOperations.ResolveNativeVisuControl("rectangle").EnumName);
+            Assert.AreEqual("RoundedRectangle", CodesysOperations.ResolveNativeVisuControl("rounded_rectangle").EnumName);
+            Assert.AreEqual("Ellipse", CodesysOperations.ResolveNativeVisuControl("ellipse").EnumName);
+            Assert.AreEqual("VisuFbElemBarDisplay", CodesysOperations.ResolveNativeVisuControl("bar_display").RepositoryTypeName);
+            Assert.AreEqual("VisuFbProgressBar", CodesysOperations.ResolveNativeVisuControl("progress_bar").RepositoryTypeName);
+            Assert.AreEqual("VisuFbCheckbox", CodesysOperations.ResolveNativeVisuControl("checkbox").RepositoryTypeName);
+            Assert.AreEqual("VisuFbElemSlider", CodesysOperations.ResolveNativeVisuControl("slider").RepositoryTypeName);
+            Assert.AreEqual("Rectangle", CodesysOperations.ResolveNativeVisuControl("unknown_widget").EnumName);
+        }
+
+        [TestMethod]
+        public void TestParseVisuBindingsNativeButtonAndLamp()
+        {
+            const string xml = @"<ExportFile>
+  <StructuredView>
+    <List Name=""VisualElementList"">
+      <Single Type=""{f86c2928-8614-4cca-824b-e819ac4d58c4}"">
+        <List Name=""VisualElemMemberList"">
+          <Single Type=""{c694e3a2-5c0b-4177-ab35-cb06bd5a6a02}"">
+            <Single Name=""Id"" Type=""long"">390574330</Single>
+            <Single Name=""Value"" Type=""string"">Start / Stop</Single>
+          </Single>
+          <Single Type=""{c694e3a2-5c0b-4177-ab35-cb06bd5a6a02}"">
+            <Single Name=""Id"" Type=""long"">1186196937</Single>
+            <Single Name=""Value"" Type=""string"">PLC_PRG.xStart</Single>
+          </Single>
+        </List>
+        <Single Name=""VisualElementName"" Type=""string"">Button</Single>
+        <Single Name=""VisualElementIdentifier"" Type=""string"">GenElemInst_1</Single>
+      </Single>
+      <Single Type=""{f86c2928-8614-4cca-824b-e819ac4d58c4}"">
+        <List Name=""VisualElemMemberList"">
+          <Single Type=""{c694e3a2-5c0b-4177-ab35-cb06bd5a6a02}"">
+            <Single Name=""Id"" Type=""long"">122825614</Single>
+            <Single Name=""Value"" Type=""string"">PLC_PRG.xStart</Single>
+          </Single>
+        </List>
+        <Single Name=""VisualElementName"" Type=""string"">Lamp</Single>
+        <Single Name=""VisualElementIdentifier"" Type=""string"">GenElemInst_2</Single>
+      </Single>
+      <Single Type=""{f86c2928-8614-4cca-824b-e819ac4d58c4}"">
+        <List Name=""VisualElemMemberList"">
+          <Single Type=""{c694e3a2-5c0b-4177-ab35-cb06bd5a6a02}"">
+            <Single Name=""Id"" Type=""long"">390574330</Single>
+            <Single Name=""Value"" Type=""string"">Counter: %d</Single>
+          </Single>
+          <Single Type=""{c694e3a2-5c0b-4177-ab35-cb06bd5a6a02}"">
+            <Single Name=""Id"" Type=""long"">2477733581</Single>
+            <Single Name=""Value"" Type=""string"">PLC_PRG.diCounter</Single>
+          </Single>
+        </List>
+        <Single Name=""VisualElementName"" Type=""string"">Textfield</Single>
+        <Single Name=""VisualElementIdentifier"" Type=""string"">GenElemInst_3</Single>
+      </Single>
+      <Single Type=""{f86c2928-8614-4cca-824b-e819ac4d58c4}"">
+        <Single Name=""STSnippet"" Type=""string"">PLC_PRG.xReset := TRUE;</Single>
+        <Single Name=""VisualElementName"" Type=""string"">Button</Single>
+        <Single Name=""VisualElementIdentifier"" Type=""string"">GenElemInst_4</Single>
+      </Single>
+    </List>
+  </StructuredView>
+</ExportFile>";
+
+            var res = CodesysOperations.ParseVisuExportXml(xml, "VisuCounter", "native.export");
+            Assert.IsTrue(res.success, res.message);
+            Assert.AreEqual(4, res.elementCount);
+            Assert.AreEqual(4, res.bindingCount);
+            Assert.IsTrue(res.uniqueVariables.Contains("PLC_PRG.xStart"));
+            Assert.IsTrue(res.uniqueVariables.Contains("PLC_PRG.diCounter"));
+            Assert.IsTrue(res.uniqueVariables.Contains("PLC_PRG.xReset"));
+            Assert.IsTrue(res.bindings.Exists(b => b.elementHint == "GenElemInst_1 (Button)"));
+            Assert.IsTrue(res.bindings.Exists(b => b.elementHint == "GenElemInst_2 (Lamp)"));
+            Assert.IsTrue(res.bindings.Exists(b => b.elementHint == "GenElemInst_3 (Textfield)"));
+            Assert.IsTrue(res.bindings.Exists(b => b.propertyName == "STSnippet" && b.expression == "PLC_PRG.xReset"));
+        }
+
+        [TestMethod]
+        [STAThread]
+        public void TestScriptDriverVisualizationContractIfInstalled()
+        {
+            string[] candidateRoots =
+            {
+                @"C:\Program Files (x86)\CODESYS 3.5.20.50\CODESYS",
+                @"C:\Program Files\CODESYS 3.5.22.20\CODESYS"
+            };
+
+            int checkedCount = 0;
+            foreach (var root in candidateRoots)
+            {
+                if (!System.IO.Directory.Exists(root)) continue;
+                var sdvFiles = System.IO.Directory.GetFiles(root, "ScriptDriverVisualization.plugin.dll", System.IO.SearchOption.AllDirectories);
+                var veFiles = System.IO.Directory.GetFiles(root, "VisualElem.plugin.dll", System.IO.SearchOption.AllDirectories);
+                if (sdvFiles.Length == 0 || veFiles.Length == 0) continue;
+
+                var index = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var dll in System.IO.Directory.GetFiles(root, "*.dll", System.IO.SearchOption.AllDirectories))
+                {
+                    string key = System.IO.Path.GetFileNameWithoutExtension(dll);
+                    if (!index.ContainsKey(key)) index[key] = dll;
+                }
+
+                ResolveEventHandler resolver = (s, e) =>
+                {
+                    string name = new System.Reflection.AssemblyName(e.Name).Name;
+                    if (index.TryGetValue(name, out string p)) return System.Reflection.Assembly.LoadFrom(p);
+                    if (index.TryGetValue(name + ".plugin", out string pp)) return System.Reflection.Assembly.LoadFrom(pp);
+                    return null;
+                };
+
+                AppDomain.CurrentDomain.AssemblyResolve += resolver;
+                try
+                {
+                    var sdvAsm = System.Reflection.Assembly.LoadFrom(sdvFiles[0]);
+                    var veAsm = System.Reflection.Assembly.LoadFrom(veFiles[0]);
+
+                    var enumType = sdvAsm.GetType("_3S.CoDeSys.ScriptDriverVisualization.VisualObject.VisualElementType", true);
+                    var enumNames = Enum.GetNames(enumType);
+                    foreach (var required in new[] { "Button", "Lamp", "PushSwitch", "RockerSwitch", "PowerSwitch", "Rectangle", "RoundedRectangle", "Ellipse" })
+                    {
+                        Assert.IsTrue(Array.IndexOf(enumNames, required) >= 0, $"Missing VisualElementType.{required} in {root}");
+                    }
+
+                    var containerType = sdvAsm.GetType("_3S.CoDeSys.ScriptDriverVisualization.VisualObject.IScriptVisualObjectContainer", true);
+                    Assert.IsNotNull(containerType.GetMethod("create_visualobject", new[] { typeof(string) }));
+
+                    var visuObjType = sdvAsm.GetType("_3S.CoDeSys.ScriptDriverVisualization.VisualObject.IScriptVisualObject", true);
+                    Assert.IsNotNull(visuObjType.GetProperty("visual_element_list"));
+
+                    var elemListType = sdvAsm.GetType("_3S.CoDeSys.ScriptDriverVisualization.VisualObject.IScriptVisualElementList", true);
+                    Assert.IsNotNull(elemListType.GetMethod("add_element", new[] { enumType }));
+
+                    var elemType = sdvAsm.GetType("_3S.CoDeSys.ScriptDriverVisualization.VisualObject.IScriptVisualElement", true);
+                    Assert.IsNotNull(elemType.GetMethod("set_property", new[] { typeof(string), typeof(object) }));
+
+                    var factoryType = sdvAsm.GetType("_3S.CoDeSys.ScriptDriverVisualization.VisualObject.ScriptInputActionFactory", true);
+                    Assert.IsNotNull(factoryType.GetMethod("create_execute_st_code", new[] { typeof(string) }));
+
+                    var creatorFactory = veAsm.GetType("_3S.CoDeSys.VisualElem.ElementCreation.VisualElemCreatorFactory", true);
+                    Assert.IsNotNull(creatorFactory.GetMethod("CreateInstance", new[] { typeof(string) }));
+
+                    checkedCount++;
+                }
+                finally
+                {
+                    AppDomain.CurrentDomain.AssemblyResolve -= resolver;
+                }
+            }
+
+            if (checkedCount == 0)
+            {
+                Console.WriteLine("[SKIP] No local CODESYS 3.5.20.50 / 3.5.22.20 installation found.");
+            }
+        }
     }
 }

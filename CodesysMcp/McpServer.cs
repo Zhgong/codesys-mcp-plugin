@@ -734,11 +734,19 @@ namespace CodesysMcp
                         {
                             if (item is Dictionary<string, object> cd)
                             {
+                                Dictionary<string, object> ctrlProps = null;
+                                if (cd.ContainsKey("properties") && cd["properties"] is Dictionary<string, object> pd)
+                                {
+                                    ctrlProps = pd;
+                                }
                                 cvControls.Add(new VisuControlSpec
                                 {
                                     type = cd.ContainsKey("type") && cd["type"] != null ? cd["type"].ToString() : "label",
                                     text = cd.ContainsKey("text") && cd["text"] != null ? cd["text"].ToString() : string.Empty,
                                     variable = cd.ContainsKey("variable") && cd["variable"] != null ? cd["variable"].ToString() : string.Empty,
+                                    action = cd.ContainsKey("action") && cd["action"] != null ? cd["action"].ToString() : string.Empty,
+                                    stCode = cd.ContainsKey("st_code") && cd["st_code"] != null ? cd["st_code"].ToString() : string.Empty,
+                                    properties = ctrlProps,
                                     x = cd.ContainsKey("x") && cd["x"] != null ? Convert.ToInt32(cd["x"]) : 20,
                                     y = cd.ContainsKey("y") && cd["y"] != null ? Convert.ToInt32(cd["y"]) : 20,
                                     width = cd.ContainsKey("width") && cd["width"] != null ? Convert.ToInt32(cd["width"]) : 180,

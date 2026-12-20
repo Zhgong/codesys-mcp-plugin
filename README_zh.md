@@ -317,9 +317,9 @@ powershell -ExecutionPolicy Bypass -File run_tests.ps1
 
 ---
 
-## 📊 E2E 版本兼容性与可靠性矩阵 (Reliability Matrix, v1.6.0)
+## 📊 E2E 版本兼容性与可靠性矩阵 (Reliability Matrix, v1.6.1)
 
-在 **v1.6.0** 中，全部 **58 项 MCP 工具**（含 `create_project`、`move_pou`、`rename_pou`、多实例与 Visu 检查/生成）已在 **`CODESYS V3.5 SP20 Patch 5`（`3.5.20.50`）** 与 **`CODESYS V3.5 SP22 Patch 2 x64`（`3.5.22.20`）** 真机上完成端到端验证。
+在 **v1.6.1** 中，全部 **58 项 MCP 工具**（含 `create_project`、`move_pou`、`rename_pou`、多实例与原生 HMI Visu 控件生成——支持真实 `Button`、`Lamp`、`Textfield`、各类 `Switch`、`BarDisplay`、`ProgressBar`、`Checkbox` 与 `Slider`）已在 **`CODESYS V3.5 SP20 Patch 5`（`3.5.20.50`）** 与 **`CODESYS V3.5 SP22 Patch 2 x64`（`3.5.22.20`）** 真机与双版本真 DLL 契约测试下完成验证。
 
 | 功能模块 | 工具数 | `3.5.20.50` (`CODESYS V3.5 SP20 Patch 5`) |
 | :--- | :---: | :---: |

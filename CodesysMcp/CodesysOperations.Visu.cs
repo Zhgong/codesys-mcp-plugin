@@ -60,9 +60,12 @@ namespace CodesysMcp
 
     public class VisuControlSpec
     {
-        public string type { get; set; } = "label"; // "label" | "display" | "toggle_button"
+        public string type { get; set; } = "label"; // "button" | "toggle_button" | "label" | "textfield" | "display" | "lamp" | "push_switch" | "push_switch_led" | "rocker_switch" | "power_switch" | "rotary_switch" | "dip_switch" | "rectangle" | "rounded_rectangle" | "ellipse" | "bar_display" | "progress_bar" | "checkbox" | "slider"
         public string text { get; set; } = string.Empty;
         public string variable { get; set; } = string.Empty;
+        public string action { get; set; } = string.Empty; // "toggle" | "tap" | "st_code" | "write_variable" | "none"
+        public string stCode { get; set; } = string.Empty;
+        public Dictionary<string, object> properties { get; set; } = null;
         public int x { get; set; } = 20;
         public int y { get; set; } = 20;
         public int width { get; set; } = 180;
@@ -70,14 +73,26 @@ namespace CodesysMcp
         public int fontSize { get; set; } = 12;
     }
 
+    public class NativeVisuControlMapping
+    {
+        public string NormalizedType { get; set; }
+        public string EnumName { get; set; }
+        public string RepositoryTypeName { get; set; }
+        public string FallbackEnumName { get; set; }
+        public string DefaultAction { get; set; }
+        public bool UsesValueVariable { get; set; }
+    }
+
     public class VisuCreateResult
     {
         public bool success { get; set; }
         public string visuName { get; set; }
         public int elementCount { get; set; }
+        public string creationMode { get; set; }
         public string importResult { get; set; }
         public int conflictsResolved { get; set; }
         public string xmlPath { get; set; }
+        public List<string> warnings { get; set; } = new List<string>();
         public string message { get; set; }
     }
 
@@ -315,6 +330,30 @@ namespace CodesysMcp
                         uniqueVars.Add(valText);
                     }
                 }
+
+                // Also extract IEC variable references from native STSnippet input actions (e.g. Buttons)
+                foreach (var stElem in ve.Descendants()
+                    .Where(x => string.Equals((string)x.Attribute("Name"), "STSnippet", StringComparison.OrdinalIgnoreCase)))
+                {
+                    string stText = (stElem.Value ?? string.Empty).Trim();
+                    if (string.IsNullOrEmpty(stText)) continue;
+                    foreach (Match m in Regex.Matches(stText, @"\b([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+)\b"))
+                    {
+                        string varExpr = m.Groups[1].Value;
+                        if (!LooksLikeIecVariableExpression(varExpr)) continue;
+                        string dedupKey = "STSnippet|" + varExpr + "|" + elemHint;
+                        if (bindingKeys.Add(dedupKey))
+                        {
+                            result.bindings.Add(new VisuBindingItem
+                            {
+                                propertyName = "STSnippet",
+                                expression = varExpr,
+                                elementHint = elemHint
+                            });
+                        }
+                        uniqueVars.Add(varExpr);
+                    }
+                }
             }
 
             result.uniqueVariables = uniqueVars.OrderBy(v => v, StringComparer.OrdinalIgnoreCase).ToList();
@@ -322,6 +361,183 @@ namespace CodesysMcp
             result.success = true;
             result.message = $"Parsed {result.elementCount} element(s), {result.bindingCount} binding(s) ({result.uniqueVariables.Count} unique variable expression(s)) and {result.staticTexts.Count} text(s).";
             return result;
+        }
+
+        public static NativeVisuControlMapping ResolveNativeVisuControl(string type)
+        {
+            string norm = (type ?? "label").Trim().ToLowerInvariant();
+            switch (norm)
+            {
+                case "button":
+                    return new NativeVisuControlMapping
+                    {
+                        NormalizedType = "button",
+                        EnumName = "Button",
+                        RepositoryTypeName = "VisuFbElemButton",
+                        FallbackEnumName = "Button",
+                        DefaultAction = string.Empty
+                    };
+                case "toggle_button":
+                    return new NativeVisuControlMapping
+                    {
+                        NormalizedType = "toggle_button",
+                        EnumName = "Button",
+                        RepositoryTypeName = "VisuFbElemButton",
+                        FallbackEnumName = "Button",
+                        DefaultAction = "toggle"
+                    };
+                case "label":
+                    return new NativeVisuControlMapping
+                    {
+                        NormalizedType = "label",
+                        EnumName = null,
+                        RepositoryTypeName = "VisuFbElemTextfield",
+                        FallbackEnumName = "Rectangle"
+                    };
+                case "textfield":
+                case "text_field":
+                case "display":
+                    return new NativeVisuControlMapping
+                    {
+                        NormalizedType = norm,
+                        EnumName = null,
+                        RepositoryTypeName = "VisuFbElemTextfield",
+                        FallbackEnumName = "Rectangle"
+                    };
+                case "lamp":
+                    return new NativeVisuControlMapping
+                    {
+                        NormalizedType = "lamp",
+                        EnumName = "Lamp",
+                        RepositoryTypeName = "VisuFbElemLamp",
+                        FallbackEnumName = "Ellipse",
+                        UsesValueVariable = true
+                    };
+                case "push_switch":
+                case "switch":
+                    return new NativeVisuControlMapping
+                    {
+                        NormalizedType = norm,
+                        EnumName = "PushSwitch",
+                        RepositoryTypeName = "VisuFbElemPushSwitch",
+                        FallbackEnumName = "Button",
+                        UsesValueVariable = true
+                    };
+                case "push_switch_led":
+                    return new NativeVisuControlMapping
+                    {
+                        NormalizedType = "push_switch_led",
+                        EnumName = "PushSwitchLed",
+                        RepositoryTypeName = "VisuFbElemPushSwitchLed",
+                        FallbackEnumName = "Button",
+                        UsesValueVariable = true
+                    };
+                case "rocker_switch":
+                    return new NativeVisuControlMapping
+                    {
+                        NormalizedType = "rocker_switch",
+                        EnumName = "RockerSwitch",
+                        RepositoryTypeName = "VisuFbElemRockerSwitch",
+                        FallbackEnumName = "Button",
+                        UsesValueVariable = true
+                    };
+                case "power_switch":
+                    return new NativeVisuControlMapping
+                    {
+                        NormalizedType = "power_switch",
+                        EnumName = "PowerSwitch",
+                        RepositoryTypeName = "VisuFbElemPowerSwitch",
+                        FallbackEnumName = "Button",
+                        UsesValueVariable = true
+                    };
+                case "rotary_switch":
+                    return new NativeVisuControlMapping
+                    {
+                        NormalizedType = "rotary_switch",
+                        EnumName = "RotarySwitch",
+                        RepositoryTypeName = "VisuFbElemRotarySwitch",
+                        FallbackEnumName = "Button",
+                        UsesValueVariable = true
+                    };
+                case "dip_switch":
+                    return new NativeVisuControlMapping
+                    {
+                        NormalizedType = "dip_switch",
+                        EnumName = "DipSwitch",
+                        RepositoryTypeName = "VisuFbElemDipSwitch",
+                        FallbackEnumName = "Button",
+                        UsesValueVariable = true
+                    };
+                case "rectangle":
+                case "rect":
+                    return new NativeVisuControlMapping
+                    {
+                        NormalizedType = "rectangle",
+                        EnumName = "Rectangle",
+                        RepositoryTypeName = "VisuFbElemSimple",
+                        FallbackEnumName = "Rectangle"
+                    };
+                case "rounded_rectangle":
+                    return new NativeVisuControlMapping
+                    {
+                        NormalizedType = "rounded_rectangle",
+                        EnumName = "RoundedRectangle",
+                        RepositoryTypeName = "VisuFbElemSimple",
+                        FallbackEnumName = "RoundedRectangle"
+                    };
+                case "ellipse":
+                    return new NativeVisuControlMapping
+                    {
+                        NormalizedType = "ellipse",
+                        EnumName = "Ellipse",
+                        RepositoryTypeName = "VisuFbElemSimple",
+                        FallbackEnumName = "Ellipse"
+                    };
+                case "bar_display":
+                    return new NativeVisuControlMapping
+                    {
+                        NormalizedType = "bar_display",
+                        EnumName = null,
+                        RepositoryTypeName = "VisuFbElemBarDisplay",
+                        FallbackEnumName = "Rectangle",
+                        UsesValueVariable = true
+                    };
+                case "progress_bar":
+                    return new NativeVisuControlMapping
+                    {
+                        NormalizedType = "progress_bar",
+                        EnumName = null,
+                        RepositoryTypeName = "VisuFbProgressBar",
+                        FallbackEnumName = "Rectangle",
+                        UsesValueVariable = true
+                    };
+                case "checkbox":
+                    return new NativeVisuControlMapping
+                    {
+                        NormalizedType = "checkbox",
+                        EnumName = null,
+                        RepositoryTypeName = "VisuFbCheckbox",
+                        FallbackEnumName = "Button",
+                        UsesValueVariable = true
+                    };
+                case "slider":
+                    return new NativeVisuControlMapping
+                    {
+                        NormalizedType = "slider",
+                        EnumName = null,
+                        RepositoryTypeName = "VisuFbElemSlider",
+                        FallbackEnumName = "Rectangle",
+                        UsesValueVariable = true
+                    };
+                default:
+                    return new NativeVisuControlMapping
+                    {
+                        NormalizedType = norm,
+                        EnumName = "Rectangle",
+                        RepositoryTypeName = "VisuFbElemSimple",
+                        FallbackEnumName = "Rectangle"
+                    };
+            }
         }
 
         private static void CollectVisuNodes(IScriptTreeObject treeObj, string parentPath, List<VisuObjectInfo> list)
@@ -633,8 +849,8 @@ namespace CodesysMcp
                 int fontSz = ctrl.fontSize > 0 ? ctrl.fontSize : 12;
                 string textVal = XmlEsc(ctrl.text ?? string.Empty);
                 string varVal = XmlEsc(ctrl.variable ?? string.Empty);
-                bool isToggle = ctype == "toggle_button" && !string.IsNullOrWhiteSpace(ctrl.variable);
-                bool isDisplay = ctype == "display" && !string.IsNullOrWhiteSpace(ctrl.variable);
+                bool isToggle = (ctype == "toggle_button" || ctype == "button") && !string.IsNullOrWhiteSpace(ctrl.variable);
+                bool isDisplay = (ctype == "display" || ctype == "textfield" || ctype == "text_field") && !string.IsNullOrWhiteSpace(ctrl.variable);
                 int fillColor = isToggle ? -2565928 : (isDisplay ? -986896 : -1); // light gray button, off-white display, white label
 
                 sb.AppendLine("            <Single Type=\"{f86c2928-8614-4cca-824b-e819ac4d58c4}\" Method=\"IArchivable\">");
@@ -882,6 +1098,422 @@ namespace CodesysMcp
             return sb.ToString();
         }
 
+        private static Type FindLoadedType(string fullTypeName)
+        {
+            foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                try
+                {
+                    var t = asm.GetType(fullTypeName, false);
+                    if (t != null) return t;
+                }
+                catch { }
+            }
+            return null;
+        }
+
+        private static object GetExtensionByType(object obj, Type extType)
+        {
+            if (obj == null || extType == null) return null;
+            if (extType.IsInstanceOfType(obj)) return obj;
+
+            var extProp = obj.GetType().GetProperty("Extensions");
+            if (extProp != null)
+            {
+                var exts = extProp.GetValue(obj, null) as System.Collections.IEnumerable;
+                if (exts != null)
+                {
+                    foreach (var ext in exts)
+                    {
+                        if (ext != null && extType.IsInstanceOfType(ext)) return ext;
+                    }
+                }
+            }
+
+            var baseProp = obj.GetType().GetProperty("BaseObject");
+            if (baseProp != null)
+            {
+                var baseObj = baseProp.GetValue(obj, null);
+                if (baseObj != null && extType.IsInstanceOfType(baseObj)) return baseObj;
+            }
+            return null;
+        }
+
+        private static bool TrySetVisuProperty(object elem, string[] candidatePaths, object value, List<string> warnings, string label)
+        {
+            if (elem == null || candidatePaths == null || candidatePaths.Length == 0) return false;
+            var setProp = elem.GetType().GetMethod("set_property", new[] { typeof(string), typeof(object) });
+            if (setProp == null) return false;
+
+            string lastErr = null;
+            foreach (var path in candidatePaths)
+            {
+                try
+                {
+                    setProp.Invoke(elem, new[] { path, value });
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    lastErr = (ex.InnerException ?? ex).Message;
+                }
+            }
+
+            if (warnings != null && !string.IsNullOrEmpty(label))
+            {
+                warnings.Add($"{label}: failed to set [{string.Join(", ", candidatePaths)}] ({lastErr})");
+            }
+            return false;
+        }
+
+        private static bool TryAddInputAction(object elem, object actionObj, Type eventEnumType, string eventName, List<string> warnings, string label)
+        {
+            if (elem == null || actionObj == null || eventEnumType == null) return false;
+            try
+            {
+                var methods = elem.GetType().GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
+                var addMethod = methods.FirstOrDefault(m => m.Name == "add_input_action" && m.GetParameters().Length == 2);
+                if (addMethod == null) return false;
+                var evVal = Enum.Parse(eventEnumType, eventName);
+                addMethod.Invoke(elem, new[] { actionObj, evVal });
+                return true;
+            }
+            catch (Exception ex)
+            {
+                warnings?.Add($"{label}: add_input_action({eventName}) failed: {(ex.InnerException ?? ex).Message}");
+                return false;
+            }
+        }
+
+        private static object CreateRepositoryElement(object elemListObj, string repoTypeName, string instanceName, List<string> warnings)
+        {
+            if (elemListObj == null || string.IsNullOrWhiteSpace(repoTypeName)) return null;
+            try
+            {
+                var factoryType = FindLoadedType("_3S.CoDeSys.VisualElem.ElementCreation.VisualElemCreatorFactory");
+                if (factoryType == null) return null;
+
+                var createInst = factoryType.GetMethod("CreateInstance", new[] { typeof(string) });
+                if (createInst == null) return null;
+
+                object factoryInstance = createInst.IsStatic ? null : Activator.CreateInstance(factoryType, true);
+                var creator = createInst.Invoke(factoryInstance, new object[] { repoTypeName });
+                if (creator == null) return null;
+
+                var createElem = creator.GetType().GetMethod("CreateVisualElement", new[] { typeof(string) });
+                if (createElem == null) return null;
+
+                var rawElem = createElem.Invoke(creator, new object[] { instanceName });
+                if (rawElem == null) return null;
+
+                var addElemMethod = elemListObj.GetType().GetMethods(
+                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+                    .FirstOrDefault(m => m.Name == "AddElement" && m.GetParameters().Length == 2);
+                if (addElemMethod == null) return null;
+
+                var baseField = elemListObj.GetType().GetField("_base",
+                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                var baseObj = baseField?.GetValue(elemListObj);
+                var getMod = baseObj?.GetType().GetMethod("GetModifyable",
+                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                var holder = getMod?.Invoke(baseObj, null);
+                if (holder == null) return null;
+
+                var addResult = addElemMethod.Invoke(elemListObj, new[] { holder, rawElem });
+                if (addResult != null) return addResult;
+
+                var wrapMethod = elemListObj.GetType().GetMethods(
+                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+                    .FirstOrDefault(m => m.Name == "Wrap" && m.GetParameters().Length == 1);
+                if (wrapMethod != null)
+                {
+                    return wrapMethod.Invoke(elemListObj, new[] { rawElem });
+                }
+                return null;
+            }
+            catch (Exception ex)
+            {
+                warnings?.Add($"Repository create '{repoTypeName}' failed: {(ex.InnerException ?? ex).Message}");
+                return null;
+            }
+        }
+
+        private static VisuCreateResult TryCreateVisualizationNative(
+            string visuName,
+            int width,
+            int height,
+            List<VisuControlSpec> controls,
+            string parentPath,
+            bool overwrite,
+            out string fallbackReason)
+        {
+            fallbackReason = null;
+
+            var visualElemEnumType = FindLoadedType("_3S.CoDeSys.ScriptDriverVisualization.VisualObject.VisualElementType");
+            var containerType = FindLoadedType("_3S.CoDeSys.ScriptDriverVisualization.VisualObject.IScriptVisualObjectContainer");
+            var visuObjType = FindLoadedType("_3S.CoDeSys.ScriptDriverVisualization.VisualObject.IScriptVisualObject");
+            var eventEnumType = FindLoadedType("_3S.CoDeSys.ScriptDriverVisualization.VisualObject.InputActionEventType");
+            var actionFactoryType = FindLoadedType("_3S.CoDeSys.ScriptDriverVisualization.VisualObject.ScriptInputActionFactory");
+
+            if (visualElemEnumType == null || containerType == null || visuObjType == null)
+            {
+                fallbackReason = "ScriptDriverVisualization plugin types not loaded in AppDomain.";
+                return null;
+            }
+
+            try
+            {
+                return CodesysContext.RunOnPrimaryThread(() =>
+                {
+                    var warnings = new List<string>();
+                    var proj = CodesysContext.PrimaryProject;
+                    if (proj == null) throw new InvalidOperationException("No active project open.");
+
+                    object targetObj = string.IsNullOrWhiteSpace(parentPath)
+                        ? (GetActiveApplicationObject(proj) ?? proj)
+                        : (FindObjectByName(parentPath.Trim()) ?? EnsureFolderPath(parentPath.Trim()));
+
+                    int conflictsResolved = 0;
+                    object createdObj = null;
+                    bool reusedExisting = false;
+                    var parentTree = targetObj as IScriptTreeObject ?? GetExtension<IScriptTreeObject>(targetObj);
+                    if (parentTree != null)
+                    {
+                        var existing = parentTree.find(visuName, false);
+                        if (existing != null && existing.Count > 0)
+                        {
+                            if (!overwrite)
+                            {
+                                return new VisuCreateResult
+                                {
+                                    success = false,
+                                    visuName = visuName,
+                                    elementCount = 0,
+                                    creationMode = "native_api",
+                                    conflictsResolved = 0,
+                                    message = $"Visualization '{visuName}' already exists and overwrite=false."
+                                };
+                            }
+                            foreach (var exObj in existing)
+                            {
+                                var exVisuExt = GetExtensionByType(exObj, visuObjType);
+                                if (exVisuExt != null && createdObj == null)
+                                {
+                                    createdObj = exObj;
+                                    reusedExisting = true;
+                                    conflictsResolved++;
+                                }
+                                else
+                                {
+                                    var so = exObj as IScriptObject ?? (exObj as IExtendedObject<IScriptObject>)?.BaseObject;
+                                    so?.remove();
+                                    conflictsResolved++;
+                                }
+                            }
+                        }
+                    }
+
+                    if (createdObj == null)
+                    {
+                        var container = GetExtensionByType(targetObj, containerType);
+                        if (container == null)
+                        {
+                            throw new InvalidOperationException($"Target container '{parentPath ?? "Application"}' does not expose IScriptVisualObjectContainer.");
+                        }
+
+                        var createMethod = container.GetType().GetMethod("create_visualobject", new[] { typeof(string) });
+                        if (createMethod == null)
+                        {
+                            throw new InvalidOperationException("IScriptVisualObjectContainer.create_visualobject(string) not found.");
+                        }
+
+                        createdObj = createMethod.Invoke(container, new object[] { visuName });
+                        if (createdObj == null)
+                        {
+                            throw new InvalidOperationException($"create_visualobject('{visuName}') returned null.");
+                        }
+                    }
+
+                    var visuExt = GetExtensionByType(createdObj, visuObjType);
+                    if (visuExt == null)
+                    {
+                        throw new InvalidOperationException($"Created visualization '{visuName}' does not expose IScriptVisualObject.");
+                    }
+
+                    var beginMod = visuExt.GetType().GetMethod("begin_modify",
+                        System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                    var endMod = visuExt.GetType().GetMethod("end_modify",
+                        System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+
+                    object actionFactory = null;
+                    if (actionFactoryType != null)
+                    {
+                        try { actionFactory = Activator.CreateInstance(actionFactoryType, true); }
+                        catch (Exception ex) { warnings.Add($"ScriptInputActionFactory init failed: {(ex.InnerException ?? ex).Message}"); }
+                    }
+
+                    int addedCount = 0;
+                    var list = controls ?? new List<VisuControlSpec>();
+
+                    if (beginMod != null) beginMod.Invoke(visuExt, null);
+                    try
+                    {
+                        var elemListProp = visuExt.GetType().GetProperty("visual_element_list");
+                        var elemListObj = elemListProp?.GetValue(visuExt, null);
+                        if (elemListObj == null)
+                            throw new InvalidOperationException("IScriptVisualObject.visual_element_list is null.");
+
+                        if (reusedExisting)
+                        {
+                            var lenMethod = elemListObj.GetType().GetMethod("__len__",
+                                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                            var removeAtMethod = elemListObj.GetType().GetMethod("remove_at", new[] { typeof(int) });
+                            if (lenMethod != null && removeAtMethod != null)
+                            {
+                                int safety = 0;
+                                while (safety++ < 2000 && Convert.ToInt32(lenMethod.Invoke(elemListObj, null)) > 0)
+                                {
+                                    removeAtMethod.Invoke(elemListObj, new object[] { 0 });
+                                }
+                            }
+                        }
+
+                        var addByEnum = elemListObj.GetType().GetMethod("add_element", new[] { visualElemEnumType });
+
+                        for (int i = 0; i < list.Count; i++)
+                        {
+                            var ctrl = list[i] ?? new VisuControlSpec();
+                            var map = ResolveNativeVisuControl(ctrl.type);
+                            string label = $"ctrl[{i}:{map.NormalizedType}]";
+                            object elem = null;
+
+                            if (!string.IsNullOrEmpty(map.EnumName) && addByEnum != null)
+                            {
+                                var enumVal = Enum.Parse(visualElemEnumType, map.EnumName);
+                                elem = addByEnum.Invoke(elemListObj, new[] { enumVal });
+                            }
+                            else
+                            {
+                                elem = CreateRepositoryElement(elemListObj, map.RepositoryTypeName, $"GenElemInst_{i + 1}", warnings);
+                                if (elem == null && addByEnum != null && !string.IsNullOrEmpty(map.FallbackEnumName))
+                                {
+                                    warnings.Add($"{label}: falling back from '{map.RepositoryTypeName}' to '{map.FallbackEnumName}'.");
+                                    var fbVal = Enum.Parse(visualElemEnumType, map.FallbackEnumName);
+                                    elem = addByEnum.Invoke(elemListObj, new[] { fbVal });
+                                }
+                            }
+
+                            if (elem == null)
+                            {
+                                warnings.Add($"{label}: could not instantiate element.");
+                                continue;
+                            }
+
+                            addedCount++;
+                            int w = ctrl.width > 0 ? ctrl.width : 180;
+                            int h = ctrl.height > 0 ? ctrl.height : 40;
+
+                            TrySetVisuProperty(elem, new[] { "Position.X" }, ctrl.x, warnings, label);
+                            TrySetVisuProperty(elem, new[] { "Position.Y" }, ctrl.y, warnings, label);
+                            TrySetVisuProperty(elem, new[] { "Position.Width" }, w, warnings, label);
+                            TrySetVisuProperty(elem, new[] { "Position.Height" }, h, warnings, label);
+
+                            if (!string.IsNullOrEmpty(ctrl.text))
+                            {
+                                TrySetVisuProperty(elem, new[] { "Texts.Text", "Text properties.Text", "Text" }, ctrl.text, warnings, label);
+                            }
+
+                            if (ctrl.fontSize > 0)
+                            {
+                                TrySetVisuProperty(elem, new[] { "Font variables.Font size", "Text properties.Font size" }, ctrl.fontSize, null, null);
+                            }
+
+                            string effectiveAction = (ctrl.action ?? string.Empty).Trim().ToLowerInvariant();
+                            if (string.IsNullOrEmpty(effectiveAction))
+                            {
+                                if (!string.IsNullOrEmpty(ctrl.stCode)) effectiveAction = "st_code";
+                                else if (!string.IsNullOrEmpty(map.DefaultAction) && !string.IsNullOrWhiteSpace(ctrl.variable)) effectiveAction = map.DefaultAction;
+                                else if (map.NormalizedType == "button" && !string.IsNullOrWhiteSpace(ctrl.variable)) effectiveAction = "toggle";
+                            }
+
+                            if (!string.IsNullOrWhiteSpace(ctrl.variable))
+                            {
+                                if (map.UsesValueVariable)
+                                {
+                                    TrySetVisuProperty(elem, new[] { "Variable", "Value" }, ctrl.variable, warnings, label);
+                                }
+                                else if (effectiveAction == "none" || string.IsNullOrEmpty(effectiveAction))
+                                {
+                                    TrySetVisuProperty(elem, new[] { "Text variables.Text variable", "TextVariable" }, ctrl.variable, warnings, label);
+                                }
+                            }
+
+                            if (actionFactory != null && eventEnumType != null && effectiveAction != "none")
+                            {
+                                if (effectiveAction == "toggle" && !string.IsNullOrWhiteSpace(ctrl.variable))
+                                {
+                                    string st = $"{ctrl.variable} := NOT {ctrl.variable};";
+                                    var stMethod = actionFactory.GetType().GetMethod("create_execute_st_code", new[] { typeof(string) });
+                                    var actObj = stMethod?.Invoke(actionFactory, new object[] { st });
+                                    TryAddInputAction(elem, actObj, eventEnumType, "OnMouseClick", warnings, label);
+                                }
+                                else if (effectiveAction == "tap" && !string.IsNullOrWhiteSpace(ctrl.variable))
+                                {
+                                    var stMethod = actionFactory.GetType().GetMethod("create_execute_st_code", new[] { typeof(string) });
+                                    var downAct = stMethod?.Invoke(actionFactory, new object[] { $"{ctrl.variable} := TRUE;" });
+                                    var upAct = stMethod?.Invoke(actionFactory, new object[] { $"{ctrl.variable} := FALSE;" });
+                                    TryAddInputAction(elem, downAct, eventEnumType, "OnMouseDown", warnings, label);
+                                    TryAddInputAction(elem, upAct, eventEnumType, "OnMouseUp", warnings, label);
+                                }
+                                else if (effectiveAction == "st_code" && !string.IsNullOrWhiteSpace(ctrl.stCode))
+                                {
+                                    var stMethod = actionFactory.GetType().GetMethod("create_execute_st_code", new[] { typeof(string) });
+                                    var actObj = stMethod?.Invoke(actionFactory, new object[] { ctrl.stCode });
+                                    TryAddInputAction(elem, actObj, eventEnumType, "OnMouseClick", warnings, label);
+                                }
+                                else if (effectiveAction == "write_variable")
+                                {
+                                    var wvMethod = actionFactory.GetType().GetMethod("create_write_variable_default", Type.EmptyTypes);
+                                    var actObj = wvMethod?.Invoke(actionFactory, null);
+                                    TryAddInputAction(elem, actObj, eventEnumType, "OnMouseClick", warnings, label);
+                                }
+                            }
+
+                            if (ctrl.properties != null)
+                            {
+                                foreach (var kv in ctrl.properties)
+                                {
+                                    TrySetVisuProperty(elem, new[] { kv.Key }, kv.Value, warnings, $"{label}.{kv.Key}");
+                                }
+                            }
+                        }
+                    }
+                    finally
+                    {
+                        if (endMod != null) endMod.Invoke(visuExt, null);
+                    }
+
+                    return new VisuCreateResult
+                    {
+                        success = true,
+                        visuName = visuName,
+                        elementCount = addedCount,
+                        creationMode = "native_api",
+                        importResult = "native_ok",
+                        conflictsResolved = conflictsResolved,
+                        warnings = warnings,
+                        message = $"Created native Visualization '{visuName}' with {addedCount} control(s)" +
+                                  (warnings.Count > 0 ? $" ({warnings.Count} warning(s))." : ".")
+                    };
+                });
+            }
+            catch (Exception ex)
+            {
+                fallbackReason = (ex.InnerException ?? ex).Message;
+                return null;
+            }
+        }
+
         public static VisuCreateResult CreateVisualization(
             string visuName,
             int width = 800,
@@ -893,23 +1525,37 @@ namespace CodesysMcp
             if (string.IsNullOrWhiteSpace(visuName))
                 throw new ArgumentException("Parameter 'visu_name' is required.");
 
-            string xml = BuildNativeVisuXml(visuName.Trim(), width, height, controls);
+            string cleanName = visuName.Trim();
+            string fallbackReason;
+            var nativeRes = TryCreateVisualizationNative(cleanName, width, height, controls, parentPath, overwrite, out fallbackReason);
+            if (nativeRes != null)
+            {
+                return nativeRes;
+            }
+
+            string xml = BuildNativeVisuXml(cleanName, width, height, controls);
             string tempDir = Path.Combine(Path.GetTempPath(), "codesys_visu_created");
             if (!Directory.Exists(tempDir)) Directory.CreateDirectory(tempDir);
-            string tempPath = Path.Combine(tempDir, $"{visuName.Trim()}_{DateTime.UtcNow:yyyyMMdd_HHmmss_fff}.export");
+            string tempPath = Path.Combine(tempDir, $"{cleanName}_{DateTime.UtcNow:yyyyMMdd_HHmmss_fff}.export");
             File.WriteAllText(tempPath, xml, new UTF8Encoding(false));
 
             var imp = ImportVisuXml(tempPath, parentPath, overwrite);
+            var warnings = new List<string>();
+            if (!string.IsNullOrEmpty(fallbackReason))
+                warnings.Add($"Native API unavailable, used XML fallback: {fallbackReason}");
+
             return new VisuCreateResult
             {
                 success = imp.success,
-                visuName = visuName.Trim(),
+                visuName = cleanName,
                 elementCount = controls != null ? controls.Count : 0,
+                creationMode = "xml_fallback",
                 importResult = imp.importResult,
                 conflictsResolved = imp.conflictsResolved,
                 xmlPath = tempPath,
+                warnings = warnings,
                 message = imp.success
-                    ? $"Created Visualization '{visuName.Trim()}' with {(controls != null ? controls.Count : 0)} control(s) ({imp.importResult})."
+                    ? $"Created Visualization '{cleanName}' with {(controls != null ? controls.Count : 0)} control(s) via XML fallback ({imp.importResult})."
                     : imp.message
             };
         }

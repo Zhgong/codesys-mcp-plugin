@@ -2,6 +2,30 @@
 
 All notable changes to the `codesys-mcp-plugin` (CODESYS Native C# Stdio MCP Server) project will be documented in this file.
 
+## [1.6.1] - 2026-12-20
+
+### Added
+- **Native CODESYS HMI Controls in `create_visualization`**:
+  - Upgraded `create_visualization` from `Rectangle`-only XML stubs to real native CODESYS controls via runtime dynamic reflection of `ScriptDriverVisualization` and `VisualElemCreatorFactory` (no version-pinned references, works identically on both **CODESYS 3.5.20.50** `v4.7.0.0` and **CODESYS 3.5.22.20** `v4.9.1.0`, with automatic XML fallback):
+    - `button` / `toggle_button` (`VisuFbElemButton`) with `action` (`toggle`, `tap`, `st_code`, `write_variable`, `none`) and `st_code` support.
+    - `lamp` (`VisuFbElemLamp`), `push_switch`, `push_switch_led`, `rocker_switch`, `power_switch`, `rotary_switch`, `dip_switch`.
+    - `label` / `textfield` / `display` (`VisuFbElemTextfield`), `bar_display`, `progress_bar`, `checkbox`, `slider`.
+    - `rectangle`, `rounded_rectangle`, `ellipse`, plus `properties` dictionary overrides passed directly to `set_property(path, value)`.
+- **ST Input Action Binding Extraction (`inspect_visu_bindings`)**:
+  - Parses native `<Single Name="STSnippet" Type="string">` input action expressions on Buttons and extracts qualified IEC variable references.
+- **Dual-Version Real-DLL Contract Test**:
+  - Added `TestScriptDriverVisualizationContractIfInstalled` verifying `ScriptDriverVisualization.plugin.dll` and `VisualElem.plugin.dll` contracts on both `CODESYS 3.5.20.50` and `CODESYS 3.5.22.20`.
+
+### Fixed
+- **In-Place Visualization Overwrite**:
+  - Overwriting an existing Visualization in `create_visualization` now reuses the existing `IScriptVisualObject` and clears `visual_element_list`, preventing `The object GUID '...' is not valid.` errors and preserving `WebVisu`/`TargetVisu` links.
+- **Repository Element Wrapping & Internal Action Factory**:
+  - Fixed `CreateRepositoryElement` to invoke `VisualElemCreatorFactory.CreateInstance` as an instance method and call `Wrap(rawElem)` after `AddElement` (which returns `void`), eliminating duplicate fallback `Rectangle` elements.
+  - Fixed `ScriptInputActionFactory` instantiation using `Activator.CreateInstance(type, nonPublic: true)` for its internal constructor.
+  - Updated XML fallback binding detection to recognize `button` and `textfield` types.
+
+Total registered MCP tools: **58**. Automated test suite: **190 C# + 11 Python PASS**.
+
 ## [1.6.0] - 2026-12-20
 
 ### Added
