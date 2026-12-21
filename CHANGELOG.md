@@ -2,6 +2,22 @@
 
 All notable changes to the `codesys-mcp-plugin` (CODESYS Native C# Stdio MCP Server) project will be documented in this file.
 
+## [1.7.0] - 2026-12-21
+
+### Added
+- **Zero-Restart In-Process Hot-Reload (`reload_plugin`, Tool #59, #26)**:
+  - Reloads `CodesysMcp.dll` in-process without restarting the CODESYS IDE via delayed pipe teardown, byte-stream `Assembly.Load(byte[])`, and primary-UI-thread re-bootstrap.
+  - Records source DLL path in `AppDomain` (`CodesysMcp_SourceDllPath`) and tracks `reloadGeneration` across consecutive reloads (guards empty `Assembly.Location` for byte-loaded assemblies).
+- **Universal Native Visu Control Engine (#25)**:
+  - Upgraded repository element instantiation in `create_visualization` to `GenericVisualElem` + `VisualElemInitDataWithRepository`, unlocking all 57 native CODESYS repository controls identically on both **CODESYS 3.5.20.50** (`v4.7.0.0`) and **CODESYS 3.5.22.20** (`v4.9.1.0`).
+  - Added `label` -> `VisuFbLabel` mapping and collision-free `McpElem_` element naming.
+  - Live E2E verified across 14 native control types with zero warnings and zero compile errors (`errorCount: 0, warningCount: 0`), and extended `TestScriptDriverVisualizationContractIfInstalled` for dual-version Real-DLL contract coverage.
+- **First-Class Visu Colors & Auto-Routing**:
+  - Added `toggle_color_variable`, `fill_color`, `frame_color`, `alarm_fill_color`, and `alarm_frame_color` supporting `rgb(...)`, `rgba(...)`, `#RRGGBB`, `16#AARRGGBB`, and PLC `DWORD` expressions.
+  - Static RGB/Hex literals automatically route to `Colors.*` (`System.Drawing.Color`) for offline WYSIWYG preview (falling back to `Color variables.*`), while PLC expressions route to `Color variables.*`.
+
+Total registered MCP tools: **59**. Automated test suite: **194 C# + 11 Python PASS**.
+
 ## [1.6.1] - 2026-12-20
 
 ### Added

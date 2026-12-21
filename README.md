@@ -199,7 +199,7 @@ This plugin incorporates a **three-tier safety architecture** providing silent, 
 
 ---
 
-## 🛠️ Supported MCP Tools (58 Tools)
+## 🛠️ Supported MCP Tools (59 Tools)
 
 ### 1. Project Management & Navigation
 | Tool Name | Arguments | Description |
@@ -289,6 +289,7 @@ This plugin incorporates a **three-tier safety architecture** providing silent, 
 | :--- | :--- | :--- |
 | `list_codesys_instances` | None | Lists all live CODESYS IDE instances registered on this machine (`pid`, `pipeName`, `ideVersion`, `projectName`, `projectPath`, `uiMode`). |
 | `switch_codesys_instance` | `pipe_name?: string`, `pid?: int`, `project_contains?: string` | Hot-swaps the active `CodesysMcpCli` Stdio bridge to another running CODESYS IDE instance without restarting. |
+| `reload_plugin` | `dll_path?: string` | Hot-reloads `CodesysMcp.dll` in-process without restarting the CODESYS IDE (byte-stream load, delayed pipe teardown, `reloadGeneration` counter). |
 
 ### 10. Visualization (Visu) Inspection & Authoring
 | Tool Name | Arguments | Description |
@@ -297,7 +298,7 @@ This plugin incorporates a **three-tier safety architecture** providing silent, 
 | `export_visu_xml` | `visu_name: string`, `output_path?: string`, `recursive?: bool` | Exports a Visu object to native `.export` XML (defaults to `recursive=true` for containers with children to prevent child drop). |
 | `inspect_visu_bindings` | `visu_name?: string`, `xml_path?: string` | Parses PLC variable bindings (`ToggleVariable`, `TextVariable`, `Member_*`) and static texts from native Visu XML (supports offline `xml_path`). |
 | `import_visu_xml` | `xml_path: string`, `parent?: string`, `overwrite?: bool` | Imports a native Visu `.export` XML file with automatic conflict resolution and zero modal popups. |
-| `create_visualization` | `visu_name: string`, `width?: int`, `height?: int`, `controls?: object[]`, `parent?: string`, `overwrite?: bool` | Declaratively creates a new native `Visualization` screen with `label`, `display`, and `toggle_button` controls and imports it with zero popups. |
+| `create_visualization` | `visu_name: string`, `width?: int`, `height?: int`, `controls?: object[]`, `parent?: string`, `overwrite?: bool` | Declaratively creates a native `Visualization` with real CODESYS HMI controls (`Button`, `Lamp`, `Textfield`, `Switch`, `BarDisplay`, `ProgressBar`, `Checkbox`, `Slider`, etc.) via `GenericVisualElem` and `Colors`/`Color variables` auto-routing. |
 
 ---
 
@@ -317,9 +318,9 @@ powershell -ExecutionPolicy Bypass -File run_tests.ps1
 
 ---
 
-## 📊 E2E Compatibility & Reliability Matrix (v1.6.1)
+## 📊 E2E Compatibility & Reliability Matrix (v1.7.0)
 
-In **v1.6.1**, all **58 registered MCP tools** (including `create_project`, `move_pou`, `rename_pou`, multi-instance, and native HMI Visu authoring with real `Button`, `Lamp`, `Textfield`, `Switch`, `BarDisplay`, `ProgressBar`, `Checkbox`, and `Slider` controls) were verified against real CODESYS IDEs across **8 functional categories** (`CODESYS V3.5 SP20 Patch 5` / `3.5.20.50` and `CODESYS V3.5 SP22 Patch 2 x64` / `3.5.22.20`).
+In **v1.7.0**, all **59 registered MCP tools** (including `reload_plugin` zero-restart hot-reload, `create_project`, `move_pou`, `rename_pou`, multi-instance, universal `GenericVisualElem` native HMI Visu authoring across 57 repository controls, and `Colors`/`Color variables` auto-routing) were verified against real CODESYS IDEs across **8 functional categories** (`CODESYS V3.5 SP20 Patch 5` / `3.5.20.50` and `CODESYS V3.5 SP22 Patch 2 x64` / `3.5.22.20`).
 
 | Functional Category | Tools | `3.5.20.50` (`CODESYS V3.5 SP20 Patch 5`) |
 | :--- | :---: | :---: |

@@ -746,6 +746,11 @@ namespace CodesysMcp
                                     variable = cd.ContainsKey("variable") && cd["variable"] != null ? cd["variable"].ToString() : string.Empty,
                                     action = cd.ContainsKey("action") && cd["action"] != null ? cd["action"].ToString() : string.Empty,
                                     stCode = cd.ContainsKey("st_code") && cd["st_code"] != null ? cd["st_code"].ToString() : string.Empty,
+                                    toggleColorVariable = cd.ContainsKey("toggle_color_variable") && cd["toggle_color_variable"] != null ? cd["toggle_color_variable"].ToString() : string.Empty,
+                                    fillColor = cd.ContainsKey("fill_color") && cd["fill_color"] != null ? cd["fill_color"].ToString() : string.Empty,
+                                    frameColor = cd.ContainsKey("frame_color") && cd["frame_color"] != null ? cd["frame_color"].ToString() : string.Empty,
+                                    alarmFillColor = cd.ContainsKey("alarm_fill_color") && cd["alarm_fill_color"] != null ? cd["alarm_fill_color"].ToString() : string.Empty,
+                                    alarmFrameColor = cd.ContainsKey("alarm_frame_color") && cd["alarm_frame_color"] != null ? cd["alarm_frame_color"].ToString() : string.Empty,
                                     properties = ctrlProps,
                                     x = cd.ContainsKey("x") && cd["x"] != null ? Convert.ToInt32(cd["x"]) : 20,
                                     y = cd.ContainsKey("y") && cd["y"] != null ? Convert.ToInt32(cd["y"]) : 20,
@@ -1001,46 +1006,11 @@ namespace CodesysMcp
                         stackDiag = CodesysOnlineHelper.EnsureExecutionStack()
                     };
 
+                case "reload_plugin":
                 case "hot_reload_dll":
-                    string dllPath = args.ContainsKey("dll_path") && !string.IsNullOrEmpty(args["dll_path"]?.ToString())
-                        ? args["dll_path"].ToString()
-                        : Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location) ?? ".", "CodesysMcp.dll");
-                    if (!File.Exists(dllPath))
-                        throw new FileNotFoundException($"DLL not found at '{dllPath}'");
-                    byte[] rawBytes = File.ReadAllBytes(dllPath);
-                    var newAsm = Assembly.Load(rawBytes);
-                    var bootstrapType = newAsm.GetType("CodesysMcp.ServerBootstrap");
-                    if (bootstrapType == null)
-                        throw new InvalidOperationException("CodesysMcp.ServerBootstrap not found in loaded assembly.");
-                    var startMethod = bootstrapType.GetMethod("Start", new Type[] { typeof(object), typeof(object), typeof(object), typeof(string) });
-                    if (startMethod == null)
-                        throw new InvalidOperationException("ServerBootstrap.Start(projects, system, online, pipeName) not found.");
-
-                    var projs = CodesysContext.Projects;
-                    var sys = CodesysContext.RawSystem;
-                    var onl = CodesysContext.Online;
-                    var pipe = _pipeName;
-
-                    ThreadPool.QueueUserWorkItem(_ =>
-                    {
-                        Thread.Sleep(150);
-                        try
-                        {
-                            ServerBootstrap.Stop();
-                            startMethod.Invoke(null, new object[] { projs, sys, onl, pipe });
-                        }
-                        catch (Exception ex)
-                        {
-                            Console.WriteLine("[CodesysMcp] Hot reload failed: " + ex);
-                        }
-                    });
-                    return new
-                    {
-                        reloaded = true,
-                        dllPath,
-                        bytes = rawBytes.Length,
-                        timestamp = File.GetLastWriteTime(dllPath).ToString("yyyy-MM-dd HH:mm:ss")
-                    };
+                    string reloadDllPath = args.ContainsKey("dll_path") ? args["dll_path"]?.ToString() : null;
+                    int reloadDelayMs = (args.ContainsKey("delay_ms") && args["delay_ms"] != null) ? Convert.ToInt32(args["delay_ms"]) : 150;
+                    return ServerBootstrap.ScheduleHotReload(reloadDllPath, reloadDelayMs);
 
                 default:
                     throw new NotSupportedException($"Tool '{name}' is not recognized.");

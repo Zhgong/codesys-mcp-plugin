@@ -199,7 +199,7 @@ CODESYS Control（如 SoftPLC `CODESYS Control Win V3 x64`）通常启用了设�
 
 ---
 
-## 🛠️ 支持的 MCP 工具列表（共 58 项）
+## 🛠️ 支持的 MCP 工具列表（共 59 项）
 
 ### 1. 工程管理与导航
 | 工具名称 | 参数说明 | 功能描述 |
@@ -289,6 +289,7 @@ CODESYS Control（如 SoftPLC `CODESYS Control Win V3 x64`）通常启用了设�
 | :--- | :--- | :--- |
 | `list_codesys_instances` | 无 | 列出本机所有在线注册的 CODESYS IDE 实例（`pid`、`pipeName`、`ideVersion`、`projectName`、`projectPath`、`uiMode`） |
 | `switch_codesys_instance` | `pipe_name?: string`, `pid?: int`, `project_contains?: string` | 热切换当前 `CodesysMcpCli` 连接至另一个运行中的 CODESYS IDE 实例，无需重启 |
+| `reload_plugin` | `dll_path?: string` | 进程内零重启热更新 `CodesysMcp.dll`（字节流加载、延迟断开管道、`reloadGeneration` 计数） |
 
 ### 10. 可视化 (Visu) 检查与生成
 | 工具名称 | 参数说明 | 功能描述 |
@@ -297,7 +298,7 @@ CODESYS Control（如 SoftPLC `CODESYS Control Win V3 x64`）通常启用了设�
 | `export_visu_xml` | `visu_name: string`, `output_path?: string`, `recursive?: bool` | 原生导出 Visu 为 `.export` XML（对含子节点的容器默认自动 `recursive=true`，防止子节点丢失） |
 | `inspect_visu_bindings` | `visu_name?: string`, `xml_path?: string` | 解析原生 Visu XML 中的 PLC 变量绑定（`ToggleVariable`、`TextVariable`、`Member_*`）与静态文本（支持离线 `xml_path`） |
 | `import_visu_xml` | `xml_path: string`, `parent?: string`, `overwrite?: bool` | 零弹窗导入原生 Visu `.export` XML 文件（内置冲突自动解决处理器） |
-| `create_visualization` | `visu_name: string`, `width?: int`, `height?: int`, `controls?: object[]`, `parent?: string`, `overwrite?: bool` | 声明式新建原生 `Visualization` 画面（支持 `label`、`display`、`toggle_button` 控件）并零弹窗导入 |
+| `create_visualization` | `visu_name: string`, `width?: int`, `height?: int`, `controls?: object[]`, `parent?: string`, `overwrite?: bool` | 基于 `GenericVisualElem` 通用引擎声明式创建原生 `Visualization` 画面（支持真实 `Button`、`Lamp`、`Textfield`、各类 `Switch`、`BarDisplay`、`ProgressBar`、`Checkbox`、`Slider` 等控件）及 `Colors`/`Color variables` 自动分流 |
 
 ---
 
@@ -317,9 +318,9 @@ powershell -ExecutionPolicy Bypass -File run_tests.ps1
 
 ---
 
-## 📊 E2E 版本兼容性与可靠性矩阵 (Reliability Matrix, v1.6.1)
+## 📊 E2E 版本兼容性与可靠性矩阵 (Reliability Matrix, v1.7.0)
 
-在 **v1.6.1** 中，全部 **58 项 MCP 工具**（含 `create_project`、`move_pou`、`rename_pou`、多实例与原生 HMI Visu 控件生成——支持真实 `Button`、`Lamp`、`Textfield`、各类 `Switch`、`BarDisplay`、`ProgressBar`、`Checkbox` 与 `Slider`）已在 **`CODESYS V3.5 SP20 Patch 5`（`3.5.20.50`）** 与 **`CODESYS V3.5 SP22 Patch 2 x64`（`3.5.22.20`）** 真机与双版本真 DLL 契约测试下完成验证。
+在 **v1.7.0** 中，全部 **59 项 MCP 工具**（含 `reload_plugin` 零重启热更新、`create_project`、`move_pou`、`rename_pou`、多实例、基于 `GenericVisualElem` 的 57 类原生 HMI Visu 控件通用引擎与 `Colors`/`Color variables` 自动分流）已在 **`CODESYS V3.5 SP20 Patch 5`（`3.5.20.50`）** 与 **`CODESYS V3.5 SP22 Patch 2 x64`（`3.5.22.20`）** 真机与双版本真 DLL 契约测试下完成验证。
 
 | 功能模块 | 工具数 | `3.5.20.50` (`CODESYS V3.5 SP20 Patch 5`) |
 | :--- | :---: | :---: |

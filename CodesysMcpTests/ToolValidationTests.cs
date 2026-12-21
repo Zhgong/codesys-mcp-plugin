@@ -30,7 +30,7 @@ namespace CodesysMcpTests
 
             var tools = result["tools"] as ArrayList;
             Assert.IsNotNull(tools, "tools array should not be null");
-            Assert.AreEqual(58, tools.Count, "Expected exactly 58 registered tools");
+            Assert.AreEqual(59, tools.Count, "Expected exactly 59 registered tools");
 
             var expectedTools = new HashSet<string>
             {
@@ -91,7 +91,8 @@ namespace CodesysMcpTests
                 "export_visu_xml",
                 "inspect_visu_bindings",
                 "import_visu_xml",
-                "create_visualization"
+                "create_visualization",
+                "reload_plugin"
             };
 
             foreach (Dictionary<string, object> tool in tools)
@@ -367,6 +368,55 @@ namespace CodesysMcpTests
             foreach (string paramName in expectedParams)
             {
                 Assert.IsTrue(props.ContainsKey(paramName), $"control_trace schema must expose '{paramName}'");
+            }
+        }
+
+        [TestMethod]
+        public void TestResolveReloadDllPath_ExplicitAndShadowDerivation()
+        {
+            string tempDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "codesys_mcp_reload_test_" + Guid.NewGuid().ToString("N"));
+            string shadowDir = System.IO.Path.Combine(tempDir, "shadow");
+            System.IO.Directory.CreateDirectory(shadowDir);
+            string mainDll = System.IO.Path.Combine(tempDir, "CodesysMcp.dll");
+            string shadowDll = System.IO.Path.Combine(shadowDir, "CodesysMcp_12345.dll");
+            System.IO.File.WriteAllBytes(mainDll, new byte[] { 1, 2, 3 });
+            System.IO.File.WriteAllBytes(shadowDll, new byte[] { 1, 2, 3 });
+
+            object prevData = AppDomain.CurrentDomain.GetData("CodesysMcp_SourceDllPath");
+            try
+            {
+                Assert.AreEqual(@"C:\explicit\CodesysMcp.dll", ServerBootstrap.ResolveReloadDllPath(@"C:\explicit\CodesysMcp.dll", shadowDll));
+
+                AppDomain.CurrentDomain.SetData("CodesysMcp_SourceDllPath", mainDll);
+                Assert.AreEqual(mainDll, ServerBootstrap.ResolveReloadDllPath(null, null));
+
+                AppDomain.CurrentDomain.SetData("CodesysMcp_SourceDllPath", null);
+                Assert.AreEqual(mainDll, ServerBootstrap.ResolveReloadDllPath(null, shadowDll));
+            }
+            finally
+            {
+                AppDomain.CurrentDomain.SetData("CodesysMcp_SourceDllPath", prevData);
+                try { System.IO.Directory.Delete(tempDir, true); } catch { }
+            }
+        }
+
+        [TestMethod]
+        public void TestReloadPluginOfflineAndMissingPath()
+        {
+            var missingRes = Call("{\"jsonrpc\":\"2.0\",\"id\":301,\"method\":\"tools/call\",\"params\":{\"name\":\"reload_plugin\",\"arguments\":{\"dll_path\":\"C:\\\\nonexistent\\\\CodesysMcp.dll\"}}}");
+            Assert.IsTrue((bool)((Dictionary<string, object>)missingRes["result"])["isError"]);
+
+            string tempDll = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "codesys_mcp_offline_" + Guid.NewGuid().ToString("N") + ".dll");
+            System.IO.File.WriteAllBytes(tempDll, new byte[] { 0x4D, 0x5A });
+            try
+            {
+                var res = ServerBootstrap.ScheduleHotReload(tempDll, 50);
+                Assert.IsFalse(res.success, "Offline mode should not schedule reload thread");
+                Assert.IsTrue(res.message.Contains("not initialized"), res.message);
+            }
+            finally
+            {
+                try { System.IO.File.Delete(tempDll); } catch { }
             }
         }
     }

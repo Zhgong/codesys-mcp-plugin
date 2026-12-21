@@ -281,7 +281,7 @@ namespace CodesysMcpTests
 
             var lbl = CodesysOperations.ResolveNativeVisuControl("label");
             Assert.IsNull(lbl.EnumName);
-            Assert.AreEqual("VisuFbElemTextfield", lbl.RepositoryTypeName);
+            Assert.AreEqual("VisuFbLabel", lbl.RepositoryTypeName);
             Assert.AreEqual("Rectangle", lbl.FallbackEnumName);
 
             var tf = CodesysOperations.ResolveNativeVisuControl("textfield");
@@ -439,6 +439,14 @@ namespace CodesysMcpTests
                     var creatorFactory = veAsm.GetType("_3S.CoDeSys.VisualElem.ElementCreation.VisualElemCreatorFactory", true);
                     Assert.IsNotNull(creatorFactory.GetMethod("CreateInstance", new[] { typeof(string) }));
 
+                    var genericElem = veAsm.GetType("_3S.CoDeSys.VisualElem.GenericVisualElem", true);
+                    var initData = veAsm.GetType("_3S.CoDeSys.VisualElem.VisualElemInitDataWithRepository", true);
+                    var initDataIface = initData.GetInterface("_3S.CoDeSys.VisualElem.IVisualElemInitData");
+                    Assert.IsNotNull(initDataIface, $"Missing IVisualElemInitData interface on VisualElemInitDataWithRepository in {root}");
+                    Assert.IsNotNull(genericElem.GetMethod("Init", new[] { initDataIface }));
+                    Assert.IsTrue(Array.Exists(initData.GetConstructors(), c => c.GetParameters().Length == 5),
+                        $"Missing 5-arg VisualElemInitDataWithRepository ctor in {root}");
+
                     checkedCount++;
                 }
                 finally
@@ -451,6 +459,53 @@ namespace CodesysMcpTests
             {
                 Console.WriteLine("[SKIP] No local CODESYS 3.5.20.50 / 3.5.22.20 installation found.");
             }
+        }
+
+        [TestMethod]
+        public void TestNormalizeVisuColorExpression()
+        {
+            Assert.AreEqual("16#FF0091DC", CodesysOperations.NormalizeVisuColorExpression("rgb(0, 145, 220)"));
+            Assert.AreEqual("16#FFDC2626", CodesysOperations.NormalizeVisuColorExpression("RGB(220,38,38)"));
+            Assert.AreEqual("16#80DC2626", CodesysOperations.NormalizeVisuColorExpression("rgba(220, 38, 38, 128)"));
+            Assert.AreEqual("16#FF0091DC", CodesysOperations.NormalizeVisuColorExpression("#0091dc"));
+            Assert.AreEqual("16#80DC2626", CodesysOperations.NormalizeVisuColorExpression("#80dc2626"));
+            Assert.AreEqual("16#FFDC2626", CodesysOperations.NormalizeVisuColorExpression("16#FFDC2626"));
+            Assert.AreEqual("PLC_PRG.dwRunColor", CodesysOperations.NormalizeVisuColorExpression("PLC_PRG.dwRunColor"));
+            Assert.IsNull(CodesysOperations.NormalizeVisuColorExpression(null));
+            Assert.IsNull(CodesysOperations.NormalizeVisuColorExpression("   "));
+        }
+
+        [TestMethod]
+        public void TestTryParseStaticVisuColor()
+        {
+            System.Drawing.Color c;
+            Assert.IsTrue(CodesysOperations.TryParseStaticVisuColor("rgb(0, 145, 220)", out c));
+            Assert.AreEqual(255, c.A);
+            Assert.AreEqual(0, c.R);
+            Assert.AreEqual(145, c.G);
+            Assert.AreEqual(220, c.B);
+
+            Assert.IsTrue(CodesysOperations.TryParseStaticVisuColor("rgba(220, 38, 38, 128)", out c));
+            Assert.AreEqual(128, c.A);
+            Assert.AreEqual(220, c.R);
+            Assert.AreEqual(38, c.G);
+            Assert.AreEqual(38, c.B);
+
+            Assert.IsTrue(CodesysOperations.TryParseStaticVisuColor("#0091dc", out c));
+            Assert.AreEqual(255, c.A);
+            Assert.AreEqual(0, c.R);
+            Assert.AreEqual(145, c.G);
+            Assert.AreEqual(220, c.B);
+
+            Assert.IsTrue(CodesysOperations.TryParseStaticVisuColor("16#80DC2626", out c));
+            Assert.AreEqual(128, c.A);
+            Assert.AreEqual(220, c.R);
+            Assert.AreEqual(38, c.G);
+            Assert.AreEqual(38, c.B);
+
+            Assert.IsFalse(CodesysOperations.TryParseStaticVisuColor("PLC_PRG.dwRunColor", out c));
+            Assert.IsFalse(CodesysOperations.TryParseStaticVisuColor("   ", out c));
+            Assert.IsFalse(CodesysOperations.TryParseStaticVisuColor(null, out c));
         }
     }
 }

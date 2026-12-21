@@ -454,7 +454,12 @@ namespace CodesysMcp
 
         public static string BuildMcpClientConfigJson(string pipeName = null)
         {
-            string exeDir = Path.GetDirectoryName(typeof(CodesysIdeUiHelper).Assembly.Location) ?? string.Empty;
+            string asmLoc = typeof(CodesysIdeUiHelper).Assembly.Location;
+            if (string.IsNullOrEmpty(asmLoc))
+            {
+                asmLoc = AppDomain.CurrentDomain.GetData("CodesysMcp_SourceDllPath") as string ?? string.Empty;
+            }
+            string exeDir = string.IsNullOrEmpty(asmLoc) ? string.Empty : (Path.GetDirectoryName(asmLoc) ?? string.Empty);
             if (string.Equals(Path.GetFileName(exeDir), "shadow", StringComparison.OrdinalIgnoreCase))
             {
                 exeDir = Path.GetDirectoryName(exeDir) ?? exeDir;

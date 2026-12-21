@@ -1,15 +1,187 @@
 using System;
 using System.Diagnostics;
+using System.IO;
+using System.Reflection;
 using System.Threading;
 
 namespace CodesysMcp
 {
+    public class PluginReloadResult
+    {
+        public bool success { get; set; }
+        public string dllPath { get; set; }
+        public string previousVersion { get; set; }
+        public string newVersion { get; set; }
+        public long dllSizeBytes { get; set; }
+        public string pipeName { get; set; }
+        public int reloadGeneration { get; set; }
+        public string message { get; set; }
+    }
+
     public static class ServerBootstrap
     {
         private static McpServer _server;
         private static bool _processExitHooked;
 
         public static string ActivePipeName { get; private set; } = McpServer.DefaultPipeName;
+
+        public static int ReloadGeneration
+        {
+            get
+            {
+                object val = AppDomain.CurrentDomain.GetData("CodesysMcp_ReloadCount");
+                return val is int i ? i : 0;
+            }
+        }
+
+        public static string ResolveReloadDllPath(string explicitPath = null, string currentAssemblyLocation = null)
+        {
+            if (!string.IsNullOrWhiteSpace(explicitPath))
+            {
+                return explicitPath.Trim();
+            }
+
+            string fromAppDomain = AppDomain.CurrentDomain.GetData("CodesysMcp_SourceDllPath") as string;
+            if (!string.IsNullOrWhiteSpace(fromAppDomain) && File.Exists(fromAppDomain))
+            {
+                return fromAppDomain;
+            }
+
+            string fromEnv = Environment.GetEnvironmentVariable("CODESYS_MCP_DLL_PATH");
+            if (!string.IsNullOrWhiteSpace(fromEnv) && File.Exists(fromEnv))
+            {
+                return fromEnv;
+            }
+
+            string asmLoc = currentAssemblyLocation;
+            if (string.IsNullOrWhiteSpace(asmLoc))
+            {
+                try { asmLoc = Assembly.GetExecutingAssembly().Location; } catch { asmLoc = null; }
+            }
+
+            if (!string.IsNullOrWhiteSpace(asmLoc))
+            {
+                string dir = Path.GetDirectoryName(asmLoc);
+                if (!string.IsNullOrWhiteSpace(dir))
+                {
+                    if (string.Equals(Path.GetFileName(dir), "shadow", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string parent = Path.GetDirectoryName(dir);
+                        if (!string.IsNullOrWhiteSpace(parent))
+                        {
+                            string candidateParent = Path.Combine(parent, "CodesysMcp.dll");
+                            if (File.Exists(candidateParent)) return candidateParent;
+                        }
+                    }
+
+                    string candidate = Path.Combine(dir, "CodesysMcp.dll");
+                    if (File.Exists(candidate)) return candidate;
+                }
+            }
+
+            return null;
+        }
+
+        public static PluginReloadResult ScheduleHotReload(string explicitDllPath = null, int delayMs = 150)
+        {
+            string dllPath = ResolveReloadDllPath(explicitDllPath);
+            if (string.IsNullOrWhiteSpace(dllPath) || !File.Exists(dllPath))
+            {
+                throw new FileNotFoundException($"CodesysMcp.dll not found for hot-reload: '{dllPath ?? "(unresolved)"}'");
+            }
+
+            byte[] rawBytes = File.ReadAllBytes(dllPath);
+            string prevVersion = CodesysIdeUiHelper.GetServerVersion();
+            string newVersion = prevVersion;
+            try
+            {
+                var an = AssemblyName.GetAssemblyName(dllPath);
+                if (an?.Version != null)
+                {
+                    newVersion = an.Version.Revision > 0 ? an.Version.ToString(4) : an.Version.ToString(3);
+                }
+            }
+            catch { }
+
+            string pipe = ActivePipeName ?? McpServer.DefaultPipeName;
+            if (!CodesysContext.IsInitialized)
+            {
+                return new PluginReloadResult
+                {
+                    success = false,
+                    dllPath = dllPath,
+                    previousVersion = prevVersion,
+                    newVersion = newVersion,
+                    dllSizeBytes = rawBytes.Length,
+                    pipeName = pipe,
+                    reloadGeneration = ReloadGeneration,
+                    message = "Cannot hot-reload: CODESYS context is not initialized (offline/unit-test mode)."
+                };
+            }
+
+            int clampedDelay = Math.Max(50, Math.Min(2000, delayMs));
+            int nextGen = ReloadGeneration + 1;
+            var projs = CodesysContext.Projects;
+            var sys = CodesysContext.RawSystem ?? CodesysContext.System;
+            var onl = CodesysContext.Online;
+
+            var reloadThread = new Thread(() =>
+            {
+                Thread.Sleep(clampedDelay);
+                try
+                {
+                    Stop();
+                    Thread.Sleep(150);
+
+                    var newAsm = Assembly.Load(rawBytes);
+                    var bootstrapType = newAsm.GetType("CodesysMcp.ServerBootstrap");
+                    if (bootstrapType == null)
+                        throw new InvalidOperationException("CodesysMcp.ServerBootstrap not found in reloaded assembly.");
+
+                    var startMethod = bootstrapType.GetMethod("Start", new[] { typeof(object), typeof(object), typeof(object), typeof(string) });
+                    if (startMethod == null)
+                        throw new InvalidOperationException("ServerBootstrap.Start(projects, system, online, pipeName) not found in reloaded assembly.");
+
+                    AppDomain.CurrentDomain.SetData("CodesysMcp_SourceDllPath", dllPath);
+                    AppDomain.CurrentDomain.SetData("CodesysMcp_ReloadCount", nextGen);
+
+                    try
+                    {
+                        CodesysContext.RunOnPrimaryThread(() =>
+                        {
+                            startMethod.Invoke(null, new object[] { projs, sys, onl, pipe });
+                        });
+                    }
+                    catch
+                    {
+                        startMethod.Invoke(null, new object[] { projs, sys, onl, pipe });
+                    }
+                }
+                catch (Exception ex)
+                {
+                    string msg = $"[CodesysMcp] Hot-reload (gen {nextGen}) failed: {ex}";
+                    Console.WriteLine(msg);
+                    try { CodesysContext.LogToIde(msg); } catch { }
+                }
+            })
+            {
+                IsBackground = true,
+                Name = $"CodesysMcp_HotReload_{nextGen}"
+            };
+            reloadThread.Start();
+
+            return new PluginReloadResult
+            {
+                success = true,
+                dllPath = dllPath,
+                previousVersion = prevVersion,
+                newVersion = newVersion,
+                dllSizeBytes = rawBytes.Length,
+                pipeName = pipe,
+                reloadGeneration = nextGen,
+                message = $"Hot-reload scheduled (gen {nextGen}, {prevVersion} -> {newVersion}, {rawBytes.Length} bytes) on pipe '{pipe}' in {clampedDelay}ms."
+            };
+        }
 
         public static string BuildStartupBanner(string pipeName = null)
         {

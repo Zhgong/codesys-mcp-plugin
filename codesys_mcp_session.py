@@ -172,6 +172,7 @@ try:
         pass
 
     log("Starting C# Stdio/Pipe MCP Server v%s on pipe: %s via direct assembly load..." % (server_version, pipe_name))
+    System.AppDomain.CurrentDomain.SetData("CodesysMcp_SourceDllPath", DLL_PATH)
     bootstrap_type = asm.GetType("CodesysMcp.ServerBootstrap")
     param_types = System.Array[System.Type]([System.Object, System.Object, System.Object, System.String])
     start_method = bootstrap_type.GetMethod("Start", param_types)

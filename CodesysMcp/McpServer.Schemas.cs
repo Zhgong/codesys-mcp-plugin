@@ -915,6 +915,11 @@ new
                                         variable = new { type = "string", description = "Bound IEC variable expression (e.g. 'PLC_PRG.diCounter', 'PLC_PRG.xStart')" },
                                         action = new { type = "string", description = "Input action for buttons: 'toggle', 'tap', 'st_code', 'write_variable', or 'none' (defaults to 'toggle' for toggle_button/button with variable)" },
                                         st_code = new { type = "string", description = "ST code snippet executed on click when action='st_code' (e.g. 'PLC_PRG.diCounter := 0;')" },
+                                        toggle_color_variable = new { type = "string", description = "IEC BOOL expression bound to 'Color variables.Toggle color' (switches between Normal state and Alarm state colors)" },
+                                        fill_color = new { type = "string", description = "Normal fill color ('rgb(r,g,b)', '#RRGGBB', '#AARRGGBB', '16#AARRGGBB', or PLC DWORD variable)" },
+                                        frame_color = new { type = "string", description = "Normal frame color ('rgb(r,g,b)', '#RRGGBB', '16#AARRGGBB', or PLC DWORD variable)" },
+                                        alarm_fill_color = new { type = "string", description = "Alarm/active fill color ('rgb(r,g,b)', '#RRGGBB', '16#AARRGGBB', or PLC DWORD variable)" },
+                                        alarm_frame_color = new { type = "string", description = "Alarm/active frame color ('rgb(r,g,b)', '#RRGGBB', '16#AARRGGBB', or PLC DWORD variable)" },
                                         properties = new { type = "object", description = "Optional dictionary of native CODESYS set_property(path, value) overrides" },
                                         x = new { type = "integer", description = "Left position in px" },
                                         y = new { type = "integer", description = "Top position in px" },
@@ -926,6 +931,20 @@ new
                             }
                         },
                         required = new[] { "visu_name" }
+                    }
+                },
+                new
+                {
+                    name = "reload_plugin",
+                    description = "Hot-reload CodesysMcp.dll in-process via Assembly.Load(byte[]) without restarting CODESYS IDE. Gracefully stops the current pipe server, loads the newly built DLL, and restarts on the same pipe.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            dll_path = new { type = "string", description = "Optional explicit path to CodesysMcp.dll (defaults to the canonical bin\\Release\\CodesysMcp.dll recorded at startup)" },
+                            delay_ms = new { type = "integer", description = "Optional delay in ms before swapping the pipe server so the JSON-RPC response flushes cleanly (default: 150, range: 50-2000)" }
+                        }
                     }
                 }
             };

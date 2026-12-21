@@ -65,6 +65,11 @@ namespace CodesysMcp
         public string variable { get; set; } = string.Empty;
         public string action { get; set; } = string.Empty; // "toggle" | "tap" | "st_code" | "write_variable" | "none"
         public string stCode { get; set; } = string.Empty;
+        public string toggleColorVariable { get; set; } = string.Empty;
+        public string fillColor { get; set; } = string.Empty;
+        public string frameColor { get; set; } = string.Empty;
+        public string alarmFillColor { get; set; } = string.Empty;
+        public string alarmFrameColor { get; set; } = string.Empty;
         public Dictionary<string, object> properties { get; set; } = null;
         public int x { get; set; } = 20;
         public int y { get; set; } = 20;
@@ -363,6 +368,110 @@ namespace CodesysMcp
             return result;
         }
 
+        public static string NormalizeVisuColorExpression(string colorSpec)
+        {
+            if (string.IsNullOrWhiteSpace(colorSpec)) return null;
+            string s = colorSpec.Trim();
+
+            var rgbMatch = Regex.Match(s, @"^rgb\s*\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$", RegexOptions.IgnoreCase);
+            if (rgbMatch.Success)
+            {
+                int r = Math.Max(0, Math.Min(255, int.Parse(rgbMatch.Groups[1].Value)));
+                int g = Math.Max(0, Math.Min(255, int.Parse(rgbMatch.Groups[2].Value)));
+                int b = Math.Max(0, Math.Min(255, int.Parse(rgbMatch.Groups[3].Value)));
+                return $"16#FF{r:X2}{g:X2}{b:X2}";
+            }
+
+            var rgbaMatch = Regex.Match(s, @"^rgba\s*\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$", RegexOptions.IgnoreCase);
+            if (rgbaMatch.Success)
+            {
+                int r = Math.Max(0, Math.Min(255, int.Parse(rgbaMatch.Groups[1].Value)));
+                int g = Math.Max(0, Math.Min(255, int.Parse(rgbaMatch.Groups[2].Value)));
+                int b = Math.Max(0, Math.Min(255, int.Parse(rgbaMatch.Groups[3].Value)));
+                int a = Math.Max(0, Math.Min(255, int.Parse(rgbaMatch.Groups[4].Value)));
+                return $"16#{a:X2}{r:X2}{g:X2}{b:X2}";
+            }
+
+            var hex6 = Regex.Match(s, @"^#([0-9a-fA-F]{6})$");
+            if (hex6.Success)
+            {
+                return "16#FF" + hex6.Groups[1].Value.ToUpperInvariant();
+            }
+
+            var hex8 = Regex.Match(s, @"^#([0-9a-fA-F]{8})$");
+            if (hex8.Success)
+            {
+                return "16#" + hex8.Groups[1].Value.ToUpperInvariant();
+            }
+
+            return s;
+        }
+
+        public static bool TryParseStaticVisuColor(string colorSpec, out System.Drawing.Color color)
+        {
+            color = System.Drawing.Color.Empty;
+            if (string.IsNullOrWhiteSpace(colorSpec)) return false;
+            string s = colorSpec.Trim();
+
+            var rgbMatch = Regex.Match(s, @"^rgb\s*\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$", RegexOptions.IgnoreCase);
+            if (rgbMatch.Success)
+            {
+                int r = Math.Max(0, Math.Min(255, int.Parse(rgbMatch.Groups[1].Value)));
+                int g = Math.Max(0, Math.Min(255, int.Parse(rgbMatch.Groups[2].Value)));
+                int b = Math.Max(0, Math.Min(255, int.Parse(rgbMatch.Groups[3].Value)));
+                color = System.Drawing.Color.FromArgb(255, r, g, b);
+                return true;
+            }
+
+            var rgbaMatch = Regex.Match(s, @"^rgba\s*\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$", RegexOptions.IgnoreCase);
+            if (rgbaMatch.Success)
+            {
+                int r = Math.Max(0, Math.Min(255, int.Parse(rgbaMatch.Groups[1].Value)));
+                int g = Math.Max(0, Math.Min(255, int.Parse(rgbaMatch.Groups[2].Value)));
+                int b = Math.Max(0, Math.Min(255, int.Parse(rgbaMatch.Groups[3].Value)));
+                int a = Math.Max(0, Math.Min(255, int.Parse(rgbaMatch.Groups[4].Value)));
+                color = System.Drawing.Color.FromArgb(a, r, g, b);
+                return true;
+            }
+
+            var hexMatch = Regex.Match(s, @"^(?:#|16#)([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$", RegexOptions.IgnoreCase);
+            if (hexMatch.Success)
+            {
+                string hex = hexMatch.Groups[1].Value;
+                if (hex.Length == 6) hex = "FF" + hex;
+                int a = Convert.ToInt32(hex.Substring(0, 2), 16);
+                int r = Convert.ToInt32(hex.Substring(2, 2), 16);
+                int g = Convert.ToInt32(hex.Substring(4, 2), 16);
+                int b = Convert.ToInt32(hex.Substring(6, 2), 16);
+                color = System.Drawing.Color.FromArgb(a, r, g, b);
+                return true;
+            }
+
+            return false;
+        }
+
+        private static void ApplyVisuColorProperty(object elem, string stateAndKind, string colorSpec, List<string> warnings, string label)
+        {
+            if (string.IsNullOrWhiteSpace(colorSpec)) return;
+            System.Drawing.Color staticColor;
+            if (TryParseStaticVisuColor(colorSpec, out staticColor))
+            {
+                // Prefer static Colors.* for offline WYSIWYG rendering
+                if (TrySetVisuProperty(elem, new[] { "Colors." + stateAndKind }, staticColor, null, null))
+                {
+                    return;
+                }
+                // Fallback to Color variables.* DWORD literal if static Colors.* is unsupported/rejected
+                string expr = NormalizeVisuColorExpression(colorSpec);
+                TrySetVisuProperty(elem, new[] { "Color variables." + stateAndKind }, expr, warnings, label);
+            }
+            else
+            {
+                // Dynamic PLC variable expression -> Color variables.*
+                TrySetVisuProperty(elem, new[] { "Color variables." + stateAndKind }, colorSpec.Trim(), warnings, label);
+            }
+        }
+
         public static NativeVisuControlMapping ResolveNativeVisuControl(string type)
         {
             string norm = (type ?? "label").Trim().ToLowerInvariant();
@@ -391,7 +500,7 @@ namespace CodesysMcp
                     {
                         NormalizedType = "label",
                         EnumName = null,
-                        RepositoryTypeName = "VisuFbElemTextfield",
+                        RepositoryTypeName = "VisuFbLabel",
                         FallbackEnumName = "Rectangle"
                     };
                 case "textfield":
@@ -1185,9 +1294,68 @@ namespace CodesysMcp
             }
         }
 
-        private static object CreateRepositoryElement(object elemListObj, string repoTypeName, string instanceName, List<string> warnings)
+        private static object AddAndWrapRawElement(object elemListObj, object rawElem)
+        {
+            if (elemListObj == null || rawElem == null) return null;
+
+            var addElemMethod = elemListObj.GetType().GetMethods(
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+                .FirstOrDefault(m => m.Name == "AddElement" && m.GetParameters().Length == 2);
+            if (addElemMethod == null) return null;
+
+            var baseField = elemListObj.GetType().GetField("_base",
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            var baseObj = baseField?.GetValue(elemListObj);
+            var getMod = baseObj?.GetType().GetMethod("GetModifyable",
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            var holder = getMod?.Invoke(baseObj, null);
+            if (holder == null) return null;
+
+            var addResult = addElemMethod.Invoke(elemListObj, new[] { holder, rawElem });
+            if (addResult != null) return addResult;
+
+            var wrapMethod = elemListObj.GetType().GetMethods(
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+                .FirstOrDefault(m => m.Name == "Wrap" && m.GetParameters().Length == 1);
+            if (wrapMethod != null)
+            {
+                return wrapMethod.Invoke(elemListObj, new[] { rawElem });
+            }
+            return null;
+        }
+
+        private static object CreateRepositoryElement(object elemListObj, string repoTypeName, string instanceName, Guid owningVisuGuid, List<string> warnings)
         {
             if (elemListObj == null || string.IsNullOrWhiteSpace(repoTypeName)) return null;
+
+            // Primary path: Universal GenericVisualElem + VisualElemInitDataWithRepository (supports all 57 controls on 3.5.20 & 3.5.22)
+            try
+            {
+                var genericElemType = FindLoadedType("_3S.CoDeSys.VisualElem.GenericVisualElem");
+                var initDataType = FindLoadedType("_3S.CoDeSys.VisualElem.VisualElemInitDataWithRepository");
+                var initDataIfaceType = initDataType?.GetInterface("_3S.CoDeSys.VisualElem.IVisualElemInitData")
+                                        ?? FindLoadedType("_3S.CoDeSys.VisualElem.IVisualElemInitData");
+                if (genericElemType != null && initDataType != null && initDataIfaceType != null)
+                {
+                    var ctor = initDataType.GetConstructors(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
+                        .FirstOrDefault(c => c.GetParameters().Length == 5);
+                    var initMethod = genericElemType.GetMethod("Init", new[] { initDataIfaceType });
+                    if (ctor != null && initMethod != null)
+                    {
+                        var rawElem = Activator.CreateInstance(genericElemType);
+                        var initData = ctor.Invoke(new object[] { repoTypeName, instanceName, owningVisuGuid, true, null });
+                        initMethod.Invoke(rawElem, new[] { initData });
+                        var wrapped = AddAndWrapRawElement(elemListObj, rawElem);
+                        if (wrapped != null) return wrapped;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                warnings?.Add($"GenericVisualElem init '{repoTypeName}' failed: {(ex.InnerException ?? ex).Message}");
+            }
+
+            // Fallback path: VisualElemCreatorFactory (27 built-in mappings)
             try
             {
                 var factoryType = FindLoadedType("_3S.CoDeSys.VisualElem.ElementCreation.VisualElemCreatorFactory");
@@ -1206,30 +1374,7 @@ namespace CodesysMcp
                 var rawElem = createElem.Invoke(creator, new object[] { instanceName });
                 if (rawElem == null) return null;
 
-                var addElemMethod = elemListObj.GetType().GetMethods(
-                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
-                    .FirstOrDefault(m => m.Name == "AddElement" && m.GetParameters().Length == 2);
-                if (addElemMethod == null) return null;
-
-                var baseField = elemListObj.GetType().GetField("_base",
-                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-                var baseObj = baseField?.GetValue(elemListObj);
-                var getMod = baseObj?.GetType().GetMethod("GetModifyable",
-                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-                var holder = getMod?.Invoke(baseObj, null);
-                if (holder == null) return null;
-
-                var addResult = addElemMethod.Invoke(elemListObj, new[] { holder, rawElem });
-                if (addResult != null) return addResult;
-
-                var wrapMethod = elemListObj.GetType().GetMethods(
-                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
-                    .FirstOrDefault(m => m.Name == "Wrap" && m.GetParameters().Length == 1);
-                if (wrapMethod != null)
-                {
-                    return wrapMethod.Invoke(elemListObj, new[] { rawElem });
-                }
-                return null;
+                return AddAndWrapRawElement(elemListObj, rawElem);
             }
             catch (Exception ex)
             {
@@ -1394,7 +1539,9 @@ namespace CodesysMcp
                             }
                             else
                             {
-                                elem = CreateRepositoryElement(elemListObj, map.RepositoryTypeName, $"GenElemInst_{i + 1}", warnings);
+                                var createdScriptObj = createdObj as IScriptObject ?? (createdObj as IExtendedObject<IScriptObject>)?.BaseObject;
+                                Guid owningVisuGuid = createdScriptObj != null ? createdScriptObj.guid : Guid.Empty;
+                                elem = CreateRepositoryElement(elemListObj, map.RepositoryTypeName, $"McpElem_{i + 1}", owningVisuGuid, warnings);
                                 if (elem == null && addByEnum != null && !string.IsNullOrEmpty(map.FallbackEnumName))
                                 {
                                     warnings.Add($"{label}: falling back from '{map.RepositoryTypeName}' to '{map.FallbackEnumName}'.");
@@ -1477,6 +1624,27 @@ namespace CodesysMcp
                                     var actObj = wvMethod?.Invoke(actionFactory, null);
                                     TryAddInputAction(elem, actObj, eventEnumType, "OnMouseClick", warnings, label);
                                 }
+                            }
+
+                            if (!string.IsNullOrWhiteSpace(ctrl.toggleColorVariable))
+                            {
+                                TrySetVisuProperty(elem, new[] { "Color variables.Toggle color" }, ctrl.toggleColorVariable.Trim(), warnings, $"{label}.toggle_color_variable");
+                            }
+                            if (!string.IsNullOrWhiteSpace(ctrl.fillColor))
+                            {
+                                ApplyVisuColorProperty(elem, "Normal state.Fill color", ctrl.fillColor, warnings, $"{label}.fill_color");
+                            }
+                            if (!string.IsNullOrWhiteSpace(ctrl.frameColor))
+                            {
+                                ApplyVisuColorProperty(elem, "Normal state.Frame color", ctrl.frameColor, warnings, $"{label}.frame_color");
+                            }
+                            if (!string.IsNullOrWhiteSpace(ctrl.alarmFillColor))
+                            {
+                                ApplyVisuColorProperty(elem, "Alarm state.Fill color", ctrl.alarmFillColor, warnings, $"{label}.alarm_fill_color");
+                            }
+                            if (!string.IsNullOrWhiteSpace(ctrl.alarmFrameColor))
+                            {
+                                ApplyVisuColorProperty(elem, "Alarm state.Frame color", ctrl.alarmFrameColor, warnings, $"{label}.alarm_frame_color");
                             }
 
                             if (ctrl.properties != null)
