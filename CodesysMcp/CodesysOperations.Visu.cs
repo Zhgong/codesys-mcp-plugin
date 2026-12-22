@@ -63,8 +63,13 @@ namespace CodesysMcp
         public string type { get; set; } = "label"; // "button" | "toggle_button" | "label" | "textfield" | "display" | "lamp" | "push_switch" | "push_switch_led" | "rocker_switch" | "power_switch" | "rotary_switch" | "dip_switch" | "rectangle" | "rounded_rectangle" | "ellipse" | "bar_display" | "progress_bar" | "checkbox" | "slider"
         public string text { get; set; } = string.Empty;
         public string variable { get; set; } = string.Empty;
-        public string action { get; set; } = string.Empty; // "toggle" | "tap" | "st_code" | "write_variable" | "none"
+        public string action { get; set; } = string.Empty; // "toggle" | "tap" | "st_code" | "write_variable" | "change_visu" | "open_dialog" | "close_dialog" | "none"
         public string stCode { get; set; } = string.Empty;
+        public string targetVisu { get; set; } = string.Empty;
+        public string dialogResult { get; set; } = string.Empty;
+        public bool? dialogModal { get; set; } = null;
+        public bool? dialogCentered { get; set; } = null;
+        public List<string> frameReferences { get; set; } = null;
         public string toggleColorVariable { get; set; } = string.Empty;
         public string fillColor { get; set; } = string.Empty;
         public string frameColor { get; set; } = string.Empty;
@@ -126,6 +131,11 @@ namespace CodesysMcp
         public string variable { get; set; }
         public string action { get; set; }
         public string stCode { get; set; }
+        public string targetVisu { get; set; }
+        public string dialogResult { get; set; }
+        public bool? dialogModal { get; set; }
+        public bool? dialogCentered { get; set; }
+        public List<string> frameReferences { get; set; }
         public string toggleColorVariable { get; set; }
         public string fillColor { get; set; }
         public string frameColor { get; set; }
@@ -689,6 +699,122 @@ namespace CodesysMcp
                         RepositoryTypeName = "VisuFbElemSlider",
                         FallbackEnumName = "Rectangle",
                         UsesValueVariable = true
+                    };
+                case "meter":
+                    return new NativeVisuControlMapping
+                    {
+                        NormalizedType = "meter",
+                        EnumName = null,
+                        RepositoryTypeName = "VisuFbElemMeter",
+                        FallbackEnumName = "Rectangle",
+                        UsesValueVariable = true
+                    };
+                case "meter_90":
+                    return new NativeVisuControlMapping
+                    {
+                        NormalizedType = "meter_90",
+                        EnumName = null,
+                        RepositoryTypeName = "VisuFbElemMeter90",
+                        FallbackEnumName = "Rectangle",
+                        UsesValueVariable = true
+                    };
+                case "meter_180":
+                    return new NativeVisuControlMapping
+                    {
+                        NormalizedType = "meter_180",
+                        EnumName = null,
+                        RepositoryTypeName = "VisuFbElemMeter180",
+                        FallbackEnumName = "Rectangle",
+                        UsesValueVariable = true
+                    };
+                case "meter_360":
+                    return new NativeVisuControlMapping
+                    {
+                        NormalizedType = "meter_360",
+                        EnumName = null,
+                        RepositoryTypeName = "VisuFbElemMeter360",
+                        FallbackEnumName = "Rectangle",
+                        UsesValueVariable = true
+                    };
+                case "potentiometer":
+                    return new NativeVisuControlMapping
+                    {
+                        NormalizedType = "potentiometer",
+                        EnumName = null,
+                        RepositoryTypeName = "VisuFbElemPotentiometer",
+                        FallbackEnumName = "Rectangle",
+                        UsesValueVariable = true
+                    };
+                case "potentiometer_360":
+                    return new NativeVisuControlMapping
+                    {
+                        NormalizedType = "potentiometer_360",
+                        EnumName = null,
+                        RepositoryTypeName = "VisuFbElemPotentiometer360",
+                        FallbackEnumName = "Rectangle",
+                        UsesValueVariable = true
+                    };
+                case "spin_control":
+                    return new NativeVisuControlMapping
+                    {
+                        NormalizedType = "spin_control",
+                        EnumName = null,
+                        RepositoryTypeName = "VisuFbElemSpinControl",
+                        FallbackEnumName = "Rectangle",
+                        UsesValueVariable = true
+                    };
+                case "combo_box":
+                case "combo_box_integer":
+                    return new NativeVisuControlMapping
+                    {
+                        NormalizedType = norm,
+                        EnumName = null,
+                        RepositoryTypeName = "VisuFbComboBoxInteger",
+                        FallbackEnumName = "Rectangle",
+                        UsesValueVariable = true
+                    };
+                case "combo_box_array":
+                    return new NativeVisuControlMapping
+                    {
+                        NormalizedType = "combo_box_array",
+                        EnumName = null,
+                        RepositoryTypeName = "VisuFbComboBoxArray",
+                        FallbackEnumName = "Rectangle",
+                        UsesValueVariable = true
+                    };
+                case "radio_button":
+                case "radio_buttons":
+                    return new NativeVisuControlMapping
+                    {
+                        NormalizedType = norm,
+                        EnumName = null,
+                        RepositoryTypeName = "VisuFbRadioButton",
+                        FallbackEnumName = "Rectangle",
+                        UsesValueVariable = true
+                    };
+                case "frame":
+                    return new NativeVisuControlMapping
+                    {
+                        NormalizedType = "frame",
+                        EnumName = "Frame",
+                        RepositoryTypeName = "VisuFbFrame",
+                        FallbackEnumName = "Frame"
+                    };
+                case "table":
+                    return new NativeVisuControlMapping
+                    {
+                        NormalizedType = "table",
+                        EnumName = null,
+                        RepositoryTypeName = "VisuFbElemTable",
+                        FallbackEnumName = "Rectangle"
+                    };
+                case "trend":
+                    return new NativeVisuControlMapping
+                    {
+                        NormalizedType = "trend",
+                        EnumName = null,
+                        RepositoryTypeName = "VisuFbElemTrend",
+                        FallbackEnumName = "Rectangle"
                     };
                 default:
                     return new NativeVisuControlMapping
@@ -1619,11 +1745,57 @@ namespace CodesysMcp
             }
         }
 
+        private static bool TrySetFrameReferences(object visuExt, object elem, IList<string> frameRefs, List<string> warnings, string label)
+        {
+            if (visuExt == null || elem == null || frameRefs == null || frameRefs.Count == 0) return false;
+            try
+            {
+                var createRef = visuExt.GetType().GetMethod("create_frame_reference", new[] { typeof(string) });
+                var setRefs = elem.GetType().GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
+                    .FirstOrDefault(m => m.Name == "set_frame_references" && m.GetParameters().Length == 1);
+                if (createRef == null || setRefs == null)
+                {
+                    warnings?.Add($"{label}: frame reference API not available.");
+                    return false;
+                }
+
+                var refIfaceType = createRef.ReturnType;
+                var listType = typeof(List<>).MakeGenericType(refIfaceType);
+                var typedList = Activator.CreateInstance(listType);
+                var addMethod = listType.GetMethod("Add");
+
+                int added = 0;
+                foreach (var r in frameRefs)
+                {
+                    if (string.IsNullOrWhiteSpace(r)) continue;
+                    var frObj = createRef.Invoke(visuExt, new object[] { r.Trim() });
+                    if (frObj != null)
+                    {
+                        addMethod.Invoke(typedList, new[] { frObj });
+                        added++;
+                    }
+                }
+                if (added == 0) return false;
+
+                setRefs.Invoke(elem, new[] { typedList });
+                return true;
+            }
+            catch (Exception ex)
+            {
+                warnings?.Add($"{label}: set_frame_references failed: {(ex.InnerException ?? ex).Message}");
+                return false;
+            }
+        }
+
         private static void ApplyVisuInputAction(
             object elem,
             string effectiveAction,
             string variable,
             string stCode,
+            string targetVisu,
+            string dialogResult,
+            bool? dialogModal,
+            bool? dialogCentered,
             object actionFactory,
             Type eventEnumType,
             List<string> warnings,
@@ -1659,9 +1831,109 @@ namespace CodesysMcp
                 var actObj = wvMethod?.Invoke(actionFactory, null);
                 TryAddInputAction(elem, actObj, eventEnumType, "OnMouseClick", warnings, label);
             }
+            else if (effectiveAction == "change_visu" || effectiveAction == "change_shown_visualization")
+            {
+                string tgt = (targetVisu ?? string.Empty).Trim();
+                if (string.IsNullOrEmpty(tgt))
+                {
+                    warnings?.Add($"{label}: action '{effectiveAction}' requires target_visu.");
+                    return;
+                }
+                var csvType = actionFactory.GetType().Assembly.GetType(
+                    "_3S.CoDeSys.ScriptDriverVisualization.VisualObject.ChangeShownVisualizationType", false);
+                var changeMethod = actionFactory.GetType().GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
+                    .FirstOrDefault(m => m.Name == "create_change_shown_visualization" && m.GetParameters().Length == 2);
+                if (csvType == null || changeMethod == null)
+                {
+                    warnings?.Add($"{label}: create_change_shown_visualization API not available.");
+                    return;
+                }
+                object modeVal;
+                string assign;
+                if (string.Equals(tgt, "previous", StringComparison.OrdinalIgnoreCase))
+                {
+                    modeVal = Enum.Parse(csvType, "PreviousShownVisualization");
+                    assign = string.Empty;
+                }
+                else if (string.Equals(tgt, "next", StringComparison.OrdinalIgnoreCase))
+                {
+                    modeVal = Enum.Parse(csvType, "NextShownVisualization");
+                    assign = string.Empty;
+                }
+                else
+                {
+                    modeVal = Enum.Parse(csvType, "Assignment");
+                    assign = tgt;
+                }
+                try
+                {
+                    var actObj = changeMethod.Invoke(actionFactory, new object[] { modeVal, assign });
+                    TryAddInputAction(elem, actObj, eventEnumType, "OnMouseClick", warnings, label);
+                }
+                catch (Exception ex)
+                {
+                    warnings?.Add($"{label}: create_change_shown_visualization('{tgt}') failed: {(ex.InnerException ?? ex).Message}");
+                }
+            }
+            else if (effectiveAction == "open_dialog")
+            {
+                string dlg = (targetVisu ?? string.Empty).Trim();
+                if (string.IsNullOrEmpty(dlg))
+                {
+                    warnings?.Add($"{label}: action 'open_dialog' requires target_visu (dialog name).");
+                    return;
+                }
+                var openMethod = actionFactory.GetType().GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
+                    .FirstOrDefault(m => m.Name == "create_open_dialog" && m.GetParameters().Length == 7);
+                if (openMethod == null)
+                {
+                    warnings?.Add($"{label}: create_open_dialog API not available.");
+                    return;
+                }
+                try
+                {
+                    var actObj = openMethod.Invoke(actionFactory, new object[]
+                    {
+                        dlg,
+                        new Dictionary<object, object>(),
+                        new List<object>(),
+                        dialogModal ?? true,
+                        dialogCentered ?? true,
+                        string.Empty,
+                        string.Empty
+                    });
+                    TryAddInputAction(elem, actObj, eventEnumType, "OnMouseClick", warnings, label);
+                }
+                catch (Exception ex)
+                {
+                    warnings?.Add($"{label}: create_open_dialog('{dlg}') failed: {(ex.InnerException ?? ex).Message}");
+                }
+            }
+            else if (effectiveAction == "close_dialog")
+            {
+                string dlg = (targetVisu ?? string.Empty).Trim();
+                string res = string.IsNullOrWhiteSpace(dialogResult) ? "OK" : dialogResult.Trim();
+                var closeMethod = actionFactory.GetType().GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
+                    .FirstOrDefault(m => m.Name == "create_close_dialog" && m.GetParameters().Length == 2);
+                if (closeMethod == null)
+                {
+                    warnings?.Add($"{label}: create_close_dialog API not available.");
+                    return;
+                }
+                try
+                {
+                    var actObj = closeMethod.Invoke(actionFactory, new object[] { dlg, res });
+                    TryAddInputAction(elem, actObj, eventEnumType, "OnMouseClick", warnings, label);
+                }
+                catch (Exception ex)
+                {
+                    warnings?.Add($"{label}: create_close_dialog('{dlg}', '{res}') failed: {(ex.InnerException ?? ex).Message}");
+                }
+            }
         }
 
         private static object AddVisuControlElement(
+            object visuExt,
             object elemListObj,
             System.Reflection.MethodInfo addByEnum,
             Type visualElemEnumType,
@@ -1716,6 +1988,11 @@ namespace CodesysMcp
                 TrySetVisuProperty(elem, new[] { "Font variables.Font size", "Text properties.Font size" }, ctrl.fontSize, null, null);
             }
 
+            if (ctrl.frameReferences != null && ctrl.frameReferences.Count > 0)
+            {
+                TrySetFrameReferences(visuExt, elem, ctrl.frameReferences, warnings, label);
+            }
+
             string effectiveAction = (ctrl.action ?? string.Empty).Trim().ToLowerInvariant();
             if (string.IsNullOrEmpty(effectiveAction))
             {
@@ -1736,7 +2013,10 @@ namespace CodesysMcp
                 }
             }
 
-            ApplyVisuInputAction(elem, effectiveAction, ctrl.variable, ctrl.stCode, actionFactory, eventEnumType, warnings, label);
+            ApplyVisuInputAction(
+                elem, effectiveAction, ctrl.variable, ctrl.stCode,
+                ctrl.targetVisu, ctrl.dialogResult, ctrl.dialogModal, ctrl.dialogCentered,
+                actionFactory, eventEnumType, warnings, label);
 
             if (!string.IsNullOrWhiteSpace(ctrl.toggleColorVariable))
             {
@@ -2009,6 +2289,7 @@ namespace CodesysMcp
                             var map = ResolveNativeVisuControl(ctrl.type);
                             string label = $"ctrl[{i}:{map.NormalizedType}]";
                             var elem = AddVisuControlElement(
+                                visuExt,
                                 elemListObj,
                                 addByEnum,
                                 visualElemEnumType,
@@ -2303,7 +2584,12 @@ namespace CodesysMcp
                                 }
                             }
 
-                            if (p.action != null || p.stCode != null)
+                            if (p.frameReferences != null)
+                            {
+                                TrySetFrameReferences(visuExt, elem, p.frameReferences, warnings, label);
+                            }
+
+                            if (p.action != null || p.stCode != null || p.targetVisu != null)
                             {
                                 string effAction = (p.action ?? string.Empty).Trim().ToLowerInvariant();
                                 if (string.IsNullOrEmpty(effAction) && !string.IsNullOrWhiteSpace(p.stCode))
@@ -2312,7 +2598,10 @@ namespace CodesysMcp
                                 }
                                 if (TryClearInputActions(visuExt, target.id, warnings, label) && effAction != "none")
                                 {
-                                    ApplyVisuInputAction(elem, effAction, p.variable, p.stCode, actionFactory, eventEnumType, warnings, label);
+                                    ApplyVisuInputAction(
+                                        elem, effAction, p.variable, p.stCode,
+                                        p.targetVisu, p.dialogResult, p.dialogModal, p.dialogCentered,
+                                        actionFactory, eventEnumType, warnings, label);
                                 }
                             }
 
@@ -2356,6 +2645,11 @@ namespace CodesysMcp
                                 variable = p.variable ?? string.Empty,
                                 action = p.action ?? string.Empty,
                                 stCode = p.stCode ?? string.Empty,
+                                targetVisu = p.targetVisu ?? string.Empty,
+                                dialogResult = p.dialogResult ?? string.Empty,
+                                dialogModal = p.dialogModal,
+                                dialogCentered = p.dialogCentered,
+                                frameReferences = p.frameReferences,
                                 toggleColorVariable = p.toggleColorVariable ?? string.Empty,
                                 fillColor = p.fillColor ?? string.Empty,
                                 frameColor = p.frameColor ?? string.Empty,
@@ -2369,6 +2663,7 @@ namespace CodesysMcp
                                 fontSize = p.fontSize ?? 12
                             };
                             var elem = AddVisuControlElement(
+                                visuExt,
                                 elemListObj,
                                 addByEnum,
                                 visualElemEnumType,

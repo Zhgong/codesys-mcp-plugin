@@ -298,7 +298,7 @@ This plugin incorporates a **three-tier safety architecture** providing silent, 
 | `export_visu_xml` | `visu_name: string`, `output_path?: string`, `recursive?: bool` | Exports a Visu object to native `.export` XML (defaults to `recursive=true` for containers with children to prevent child drop). |
 | `inspect_visu_bindings` | `visu_name?: string`, `xml_path?: string` | Parses PLC variable bindings (`ToggleVariable`, `TextVariable`, `Member_*`) and static texts from native Visu XML (supports offline `xml_path`). |
 | `import_visu_xml` | `xml_path: string`, `parent?: string`, `overwrite?: bool` | Imports a native Visu `.export` XML file with automatic conflict resolution and zero modal popups. |
-| `create_visualization` | `visu_name: string`, `width?: int`, `height?: int`, `controls?: object[]`, `parent?: string`, `overwrite?: bool` | Declaratively creates a native `Visualization` with real CODESYS HMI controls (`Button`, `Lamp`, `Textfield`, `Switch`, `BarDisplay`, `ProgressBar`, `Checkbox`, `Slider`, etc.) via `GenericVisualElem` and `Colors`/`Color variables` auto-routing. |
+| `create_visualization` | `visu_name: string`, `width?: int`, `height?: int`, `controls?: object[]`, `parent?: string`, `overwrite?: bool` | Declaratively creates a native `Visualization` with real CODESYS HMI controls (`Button`, `Lamp`, `Textfield`, `Switch`, `BarDisplay`, `ProgressBar`, `Checkbox`, `Slider`, `Meter`, `Potentiometer`, `SpinControl`, `ComboBox`, `RadioButton`, `Frame`, `Table`, `Trend`), `frame_references`, multi-page/dialog actions (`change_visu`, `open_dialog`, `close_dialog`), and `Colors`/`Color variables` auto-routing. |
 | `edit_visualization` | `visu_name: string`, `operations?: object[]` | Incrementally inspects (read-only when `operations` omitted) or edits (`add`/`update`/`delete`) individual controls in an existing Visualization without full page rebuild, including replacing input actions cleanly via `InputConfigurationImpl.SetInputActions`. |
 
 ---
@@ -319,9 +319,9 @@ powershell -ExecutionPolicy Bypass -File run_tests.ps1
 
 ---
 
-## 📊 E2E Compatibility & Reliability Matrix (v1.8.0)
+## 📊 E2E Compatibility & Reliability Matrix (v1.9.0)
 
-In **v1.8.0**, all **60 registered MCP tools** (including `edit_visualization` incremental editing & action replacement, modal dialog diagnostics, `reload_plugin` zero-restart hot-reload, `create_project`, `move_pou`, `rename_pou`, multi-instance, universal `GenericVisualElem` native HMI Visu authoring across 57 repository controls, and `Colors`/`Color variables` auto-routing) are tracked against real CODESYS IDEs across **8 functional categories** (`CODESYS V3.5 SP20 Patch 5` / `3.5.20.50` and `CODESYS V3.5 SP22 Patch 2 x64` / `3.5.22.20`).
+In **v1.9.0**, all **60 registered MCP tools** (including expanded native Visu controls `Meter`/`Potentiometer`/`SpinControl`/`ComboBox`/`RadioButton`/`Frame`/`Table`/`Trend`, `frame_references` nesting, multi-page/dialog navigation `change_visu`/`open_dialog`/`close_dialog`, `edit_visualization` incremental editing & action replacement, modal dialog diagnostics, `reload_plugin` zero-restart hot-reload, and `Colors`/`Color variables` auto-routing) are tracked against real CODESYS IDEs across **8 functional categories** (`CODESYS V3.5 SP20 Patch 5` / `3.5.20.50` and `CODESYS V3.5 SP22 Patch 2 x64` / `3.5.22.20`).
 
 | Functional Category | Tools | `3.5.20.50` (`CODESYS V3.5 SP20 Patch 5`) | `3.5.22.20` (`CODESYS V3.5 SP22 Patch 2`) |
 | :--- | :---: | :---: | :---: |

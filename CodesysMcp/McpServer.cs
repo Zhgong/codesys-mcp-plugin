@@ -739,6 +739,15 @@ namespace CodesysMcp
                                 {
                                     ctrlProps = pd;
                                 }
+                                List<string> ctrlFrameRefs = null;
+                                if (cd.ContainsKey("frame_references") && cd["frame_references"] is System.Collections.IEnumerable frEnum)
+                                {
+                                    ctrlFrameRefs = new List<string>();
+                                    foreach (var fr in frEnum)
+                                    {
+                                        if (fr != null && !string.IsNullOrWhiteSpace(fr.ToString())) ctrlFrameRefs.Add(fr.ToString());
+                                    }
+                                }
                                 cvControls.Add(new VisuControlSpec
                                 {
                                     type = cd.ContainsKey("type") && cd["type"] != null ? cd["type"].ToString() : "label",
@@ -746,6 +755,13 @@ namespace CodesysMcp
                                     variable = cd.ContainsKey("variable") && cd["variable"] != null ? cd["variable"].ToString() : string.Empty,
                                     action = cd.ContainsKey("action") && cd["action"] != null ? cd["action"].ToString() : string.Empty,
                                     stCode = cd.ContainsKey("st_code") && cd["st_code"] != null ? cd["st_code"].ToString() : string.Empty,
+                                    targetVisu = cd.ContainsKey("target_visu") && cd["target_visu"] != null
+                                        ? cd["target_visu"].ToString()
+                                        : (cd.ContainsKey("dialog") && cd["dialog"] != null ? cd["dialog"].ToString() : string.Empty),
+                                    dialogResult = cd.ContainsKey("dialog_result") && cd["dialog_result"] != null ? cd["dialog_result"].ToString() : string.Empty,
+                                    dialogModal = (cd.ContainsKey("dialog_modal") && cd["dialog_modal"] != null) ? (bool?)Convert.ToBoolean(cd["dialog_modal"]) : null,
+                                    dialogCentered = (cd.ContainsKey("dialog_centered") && cd["dialog_centered"] != null) ? (bool?)Convert.ToBoolean(cd["dialog_centered"]) : null,
+                                    frameReferences = ctrlFrameRefs,
                                     toggleColorVariable = cd.ContainsKey("toggle_color_variable") && cd["toggle_color_variable"] != null ? cd["toggle_color_variable"].ToString() : string.Empty,
                                     fillColor = cd.ContainsKey("fill_color") && cd["fill_color"] != null ? cd["fill_color"].ToString() : string.Empty,
                                     frameColor = cd.ContainsKey("frame_color") && cd["frame_color"] != null ? cd["frame_color"].ToString() : string.Empty,
@@ -777,6 +793,15 @@ namespace CodesysMcp
                                 {
                                     opProps = opd;
                                 }
+                                List<string> opFrameRefs = null;
+                                if (od.ContainsKey("frame_references") && od["frame_references"] is System.Collections.IEnumerable ofrEnum)
+                                {
+                                    opFrameRefs = new List<string>();
+                                    foreach (var fr in ofrEnum)
+                                    {
+                                        if (fr != null && !string.IsNullOrWhiteSpace(fr.ToString())) opFrameRefs.Add(fr.ToString());
+                                    }
+                                }
                                 edvOps.Add(new VisuElementPatch
                                 {
                                     op = od.ContainsKey("op") && od["op"] != null ? od["op"].ToString() : string.Empty,
@@ -788,6 +813,13 @@ namespace CodesysMcp
                                     variable = (od.ContainsKey("variable") && od["variable"] != null) ? od["variable"].ToString() : null,
                                     action = (od.ContainsKey("action") && od["action"] != null) ? od["action"].ToString() : null,
                                     stCode = (od.ContainsKey("st_code") && od["st_code"] != null) ? od["st_code"].ToString() : null,
+                                    targetVisu = (od.ContainsKey("target_visu") && od["target_visu"] != null)
+                                        ? od["target_visu"].ToString()
+                                        : ((od.ContainsKey("dialog") && od["dialog"] != null) ? od["dialog"].ToString() : null),
+                                    dialogResult = (od.ContainsKey("dialog_result") && od["dialog_result"] != null) ? od["dialog_result"].ToString() : null,
+                                    dialogModal = (od.ContainsKey("dialog_modal") && od["dialog_modal"] != null) ? (bool?)Convert.ToBoolean(od["dialog_modal"]) : null,
+                                    dialogCentered = (od.ContainsKey("dialog_centered") && od["dialog_centered"] != null) ? (bool?)Convert.ToBoolean(od["dialog_centered"]) : null,
+                                    frameReferences = opFrameRefs,
                                     toggleColorVariable = (od.ContainsKey("toggle_color_variable") && od["toggle_color_variable"] != null) ? od["toggle_color_variable"].ToString() : null,
                                     fillColor = (od.ContainsKey("fill_color") && od["fill_color"] != null) ? od["fill_color"].ToString() : null,
                                     frameColor = (od.ContainsKey("frame_color") && od["frame_color"] != null) ? od["frame_color"].ToString() : null,

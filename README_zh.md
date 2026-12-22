@@ -298,7 +298,7 @@ CODESYS Control（如 SoftPLC `CODESYS Control Win V3 x64`）通常启用了设�
 | `export_visu_xml` | `visu_name: string`, `output_path?: string`, `recursive?: bool` | 原生导出 Visu 为 `.export` XML（对含子节点的容器默认自动 `recursive=true`，防止子节点丢失） |
 | `inspect_visu_bindings` | `visu_name?: string`, `xml_path?: string` | 解析原生 Visu XML 中的 PLC 变量绑定（`ToggleVariable`、`TextVariable`、`Member_*`）与静态文本（支持离线 `xml_path`） |
 | `import_visu_xml` | `xml_path: string`, `parent?: string`, `overwrite?: bool` | 零弹窗导入原生 Visu `.export` XML 文件（内置冲突自动解决处理器） |
-| `create_visualization` | `visu_name: string`, `width?: int`, `height?: int`, `controls?: object[]`, `parent?: string`, `overwrite?: bool` | 基于 `GenericVisualElem` 通用引擎声明式创建原生 `Visualization` 画面（支持真实 `Button`、`Lamp`、`Textfield`、各类 `Switch`、`BarDisplay`、`ProgressBar`、`Checkbox`、`Slider` 等控件）及 `Colors`/`Color variables` 自动分流 |
+| `create_visualization` | `visu_name: string`, `width?: int`, `height?: int`, `controls?: object[]`, `parent?: string`, `overwrite?: bool` | 基于 `GenericVisualElem` 通用引擎声明式创建原生 `Visualization` 画面（支持真实 `Button`、`Lamp`、`Textfield`、各类 `Switch`、`BarDisplay`、`ProgressBar`、`Checkbox`、`Slider`、`Meter`、`Potentiometer`、`SpinControl`、`ComboBox`、`RadioButton`、`Frame`、`Table`、`Trend`），支持 `frame_references`、多页/弹窗动作（`change_visu`、`open_dialog`、`close_dialog`）及 `Colors`/`Color variables` 自动分流 |
 | `edit_visualization` | `visu_name: string`, `operations?: object[]` | 增量盘点（不传 `operations` 为只读清单）或局部编辑（`add`/`update`/`delete`）已有 Visu 画面中的单个控件，保留其余控件与手工排版，并支持通过 `InputConfigurationImpl.SetInputActions` 清空替换输入动作 |
 
 ---
@@ -319,9 +319,9 @@ powershell -ExecutionPolicy Bypass -File run_tests.ps1
 
 ---
 
-## 📊 E2E 版本兼容性与可靠性矩阵 (Reliability Matrix, v1.8.0)
+## 📊 E2E 版本兼容性与可靠性矩阵 (Reliability Matrix, v1.9.0)
 
-在 **v1.8.0** 中，全部 **60 项 MCP 工具**（含 `edit_visualization` 局部增量编辑与动作替换、模态弹窗探测上报、`reload_plugin` 零重启热更新、`create_project`、`move_pou`、`rename_pou`、多实例、基于 `GenericVisualElem` 的 57 类原生 HMI Visu 控件通用引擎与 `Colors`/`Color variables` 自动分流）已在 **`CODESYS V3.5 SP20 Patch 5`（`3.5.20.50`）** 与 **`CODESYS V3.5 SP22 Patch 2 x64`（`3.5.22.20`）** 真机与双版本真 DLL 契约测试下完成验证。
+在 **v1.9.0** 中，全部 **60 项 MCP 工具**（含新增 `Meter`/`Potentiometer`/`SpinControl`/`ComboBox`/`RadioButton`/`Frame`/`Table`/`Trend` 原生控件、`frame_references` 子画面嵌套、`change_visu`/`open_dialog`/`close_dialog` 多页与弹窗导航、`edit_visualization` 局部增量编辑与动作替换、模态弹窗探测上报、`reload_plugin` 零重启热更新与 `Colors`/`Color variables` 自动分流）已在 **`CODESYS V3.5 SP20 Patch 5`（`3.5.20.50`）** 与 **`CODESYS V3.5 SP22 Patch 2 x64`（`3.5.22.20`）** 真机与双版本真 DLL 契约测试下完成验证。
 
 | 功能模块 | 工具数 | `3.5.20.50` (`CODESYS V3.5 SP20 Patch 5`) | `3.5.22.20` (`CODESYS V3.5 SP22 Patch 2`) |
 | :--- | :---: | :---: | :---: |

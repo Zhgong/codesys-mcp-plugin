@@ -2,6 +2,17 @@
 
 All notable changes to the `codesys-mcp-plugin` (CODESYS Native C# Stdio MCP Server) project will be documented in this file.
 
+## [1.9.0] - 2026-12-22
+
+### Added
+- **Expanded Native Visu Controls, Frame Nesting & Multi-Page Navigation (#29)**:
+  - Added friendly mappings via the universal `GenericVisualElem` engine for `meter`, `meter_90`, `meter_180`, `meter_360`, `potentiometer`, `potentiometer_360`, `spin_control`, `combo_box` / `combo_box_integer`, `combo_box_array`, `radio_button` / `radio_buttons`, `frame`, `table`, and `trend`.
+  - Added `frame_references` support on `frame` controls via `IScriptVisualObject.create_frame_reference` and `IScriptVisualElement.set_frame_references`.
+  - Added multi-page & dialog input actions to both `create_visualization` and `edit_visualization`: `change_visu` / `change_shown_visualization` (target screen or `"previous"`/`"next"`), `open_dialog`, and `close_dialog`.
+  - Extended dual-version Real-DLL contract test (`3.5.20.50` & `3.5.22.20`) and live-verified all Wave 1 controls + `frame` + `change_visu` on `CODESYS 3.5.22.20` with zero warnings and zero compile errors (`table`/`trend` instantiate cleanly; require data-array / Trend-recording config in IDE to compile; `close_dialog` requires target marked as Dialog).
+
+Total registered MCP tools: **60**. Automated test suite: **201 C# + 11 Python PASS**.
+
 ## [1.8.0] - 2026-12-22
 
 ### Added

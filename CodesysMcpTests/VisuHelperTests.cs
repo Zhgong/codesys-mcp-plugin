@@ -306,6 +306,19 @@ namespace CodesysMcpTests
             Assert.AreEqual("VisuFbProgressBar", CodesysOperations.ResolveNativeVisuControl("progress_bar").RepositoryTypeName);
             Assert.AreEqual("VisuFbCheckbox", CodesysOperations.ResolveNativeVisuControl("checkbox").RepositoryTypeName);
             Assert.AreEqual("VisuFbElemSlider", CodesysOperations.ResolveNativeVisuControl("slider").RepositoryTypeName);
+            Assert.AreEqual("VisuFbElemMeter", CodesysOperations.ResolveNativeVisuControl("meter").RepositoryTypeName);
+            Assert.AreEqual("VisuFbElemMeter90", CodesysOperations.ResolveNativeVisuControl("meter_90").RepositoryTypeName);
+            Assert.AreEqual("VisuFbElemMeter180", CodesysOperations.ResolveNativeVisuControl("meter_180").RepositoryTypeName);
+            Assert.AreEqual("VisuFbElemMeter360", CodesysOperations.ResolveNativeVisuControl("meter_360").RepositoryTypeName);
+            Assert.AreEqual("VisuFbElemPotentiometer", CodesysOperations.ResolveNativeVisuControl("potentiometer").RepositoryTypeName);
+            Assert.AreEqual("VisuFbElemPotentiometer360", CodesysOperations.ResolveNativeVisuControl("potentiometer_360").RepositoryTypeName);
+            Assert.AreEqual("VisuFbElemSpinControl", CodesysOperations.ResolveNativeVisuControl("spin_control").RepositoryTypeName);
+            Assert.AreEqual("VisuFbComboBoxInteger", CodesysOperations.ResolveNativeVisuControl("combo_box").RepositoryTypeName);
+            Assert.AreEqual("VisuFbComboBoxArray", CodesysOperations.ResolveNativeVisuControl("combo_box_array").RepositoryTypeName);
+            Assert.AreEqual("VisuFbRadioButton", CodesysOperations.ResolveNativeVisuControl("radio_button").RepositoryTypeName);
+            Assert.AreEqual("Frame", CodesysOperations.ResolveNativeVisuControl("frame").EnumName);
+            Assert.AreEqual("VisuFbElemTable", CodesysOperations.ResolveNativeVisuControl("table").RepositoryTypeName);
+            Assert.AreEqual("VisuFbElemTrend", CodesysOperations.ResolveNativeVisuControl("trend").RepositoryTypeName);
             Assert.AreEqual("Rectangle", CodesysOperations.ResolveNativeVisuControl("unknown_widget").EnumName);
         }
 
@@ -447,6 +460,11 @@ namespace CodesysMcpTests
 
                     var factoryType = sdvAsm.GetType("_3S.CoDeSys.ScriptDriverVisualization.VisualObject.ScriptInputActionFactory", true);
                     Assert.IsNotNull(factoryType.GetMethod("create_execute_st_code", new[] { typeof(string) }));
+                    Assert.IsNotNull(Array.Find(factoryType.GetMethods(), m => m.Name == "create_change_shown_visualization" && m.GetParameters().Length == 2));
+                    Assert.IsNotNull(Array.Find(factoryType.GetMethods(), m => m.Name == "create_open_dialog" && m.GetParameters().Length == 7));
+                    Assert.IsNotNull(Array.Find(factoryType.GetMethods(), m => m.Name == "create_close_dialog" && m.GetParameters().Length == 2));
+                    Assert.IsNotNull(visuObjType.GetMethod("create_frame_reference", new[] { typeof(string) }));
+                    Assert.IsNotNull(Array.Find(elemType.GetMethods(), m => m.Name == "set_frame_references" && m.GetParameters().Length == 1));
 
                     var creatorFactory = veAsm.GetType("_3S.CoDeSys.VisualElem.ElementCreation.VisualElemCreatorFactory", true);
                     Assert.IsNotNull(creatorFactory.GetMethod("CreateInstance", new[] { typeof(string) }));
