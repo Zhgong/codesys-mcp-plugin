@@ -910,7 +910,7 @@ new
                                     type = "object",
                                     properties = new
                                     {
-                                        type = new { type = "string", description = "Native control type: 'button', 'toggle_button', 'label', 'textfield', 'display', 'lamp', 'push_switch', 'push_switch_led', 'rocker_switch', 'power_switch', 'rotary_switch', 'dip_switch', 'rectangle', 'rounded_rectangle', 'ellipse', 'bar_display', 'progress_bar', 'checkbox', 'slider', 'meter', 'meter_90', 'meter_180', 'meter_360', 'potentiometer', 'potentiometer_360', 'spin_control', 'combo_box', 'combo_box_array', 'radio_button', 'frame', 'table', or 'trend'" },
+                                        type = new { type = "string", description = "Native control type: 'button', 'toggle_button', 'label', 'textfield', 'display', 'lamp', 'push_switch', 'push_switch_led', 'rocker_switch', 'power_switch', 'rotary_switch', 'dip_switch', 'rectangle', 'rounded_rectangle', 'ellipse', 'line', 'polygon', 'polyline', 'bezier_curve', 'bar_display', 'progress_bar', 'checkbox', 'slider', 'meter', 'meter_90', 'meter_180', 'meter_360', 'potentiometer', 'potentiometer_360', 'spin_control', 'combo_box', 'combo_box_array', 'radio_button', 'frame', 'table', 'trend', or any raw 'VisuFb*' repository type name" },
                                         text = new { type = "string", description = "Display text or format string (e.g. 'Counter: %d', 'Start / Stop')" },
                                         variable = new { type = "string", description = "Bound IEC variable expression (e.g. 'PLC_PRG.diCounter', 'PLC_PRG.xStart')" },
                                         action = new { type = "string", description = "Input action: 'toggle', 'tap', 'st_code', 'write_variable', 'change_visu', 'open_dialog', 'close_dialog', or 'none'" },
@@ -930,6 +930,7 @@ new
                                         y = new { type = "integer", description = "Top position in px" },
                                         width = new { type = "integer", description = "Control width in px" },
                                         height = new { type = "integer", description = "Control height in px" },
+                                        points = new { type = "array", description = "Optional vertex list [[x0,y0],[x1,y1],...] for line/polygon/polyline/bezier_curve", items = new { type = "array", items = new { type = "integer" } } },
                                         font_size = new { type = "integer", description = "Font size (default: 12)" }
                                     }
                                 }
@@ -961,7 +962,7 @@ new
                                         id = new { type = "integer", description = "Target element id (for update/delete; most reliable selector)" },
                                         name = new { type = "string", description = "Target element instance name (e.g. 'McpElem_3' or 'GenElemInst_1')" },
                                         index = new { type = "integer", description = "Target 0-based element index (fallback selector)" },
-                                        type = new { type = "string", description = "Control type (for 'add')" },
+                                        type = new { type = "string", description = "Control type (for 'add'; friendly alias or raw 'VisuFb*' repository type name)" },
                                         text = new { type = "string", description = "Text or format string" },
                                         variable = new { type = "string", description = "Bound IEC variable expression" },
                                         action = new { type = "string", description = "Input action: 'toggle', 'tap', 'st_code', 'write_variable', 'change_visu', 'open_dialog', 'close_dialog', or 'none' (clears existing actions on update)" },
@@ -981,6 +982,7 @@ new
                                         y = new { type = "integer", description = "Top position in px" },
                                         width = new { type = "integer", description = "Control width in px" },
                                         height = new { type = "integer", description = "Control height in px" },
+                                        points = new { type = "array", description = "Optional vertex list [[x0,y0],[x1,y1],...] for line/polygon/polyline/bezier_curve", items = new { type = "array", items = new { type = "integer" } } },
                                         font_size = new { type = "integer", description = "Font size" }
                                     },
                                     required = new[] { "op" }

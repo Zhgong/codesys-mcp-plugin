@@ -302,6 +302,10 @@ namespace CodesysMcpTests
             Assert.AreEqual("Rectangle", CodesysOperations.ResolveNativeVisuControl("rectangle").EnumName);
             Assert.AreEqual("RoundedRectangle", CodesysOperations.ResolveNativeVisuControl("rounded_rectangle").EnumName);
             Assert.AreEqual("Ellipse", CodesysOperations.ResolveNativeVisuControl("ellipse").EnumName);
+            Assert.AreEqual("Line", CodesysOperations.ResolveNativeVisuControl("line").EnumName);
+            Assert.AreEqual("Polygon", CodesysOperations.ResolveNativeVisuControl("polygon").EnumName);
+            Assert.AreEqual("Polyline", CodesysOperations.ResolveNativeVisuControl("polyline").EnumName);
+            Assert.AreEqual("BezierCurve", CodesysOperations.ResolveNativeVisuControl("bezier_curve").EnumName);
             Assert.AreEqual("VisuFbElemBarDisplay", CodesysOperations.ResolveNativeVisuControl("bar_display").RepositoryTypeName);
             Assert.AreEqual("VisuFbProgressBar", CodesysOperations.ResolveNativeVisuControl("progress_bar").RepositoryTypeName);
             Assert.AreEqual("VisuFbCheckbox", CodesysOperations.ResolveNativeVisuControl("checkbox").RepositoryTypeName);
@@ -319,6 +323,10 @@ namespace CodesysMcpTests
             Assert.AreEqual("Frame", CodesysOperations.ResolveNativeVisuControl("frame").EnumName);
             Assert.AreEqual("VisuFbElemTable", CodesysOperations.ResolveNativeVisuControl("table").RepositoryTypeName);
             Assert.AreEqual("VisuFbElemTrend", CodesysOperations.ResolveNativeVisuControl("trend").RepositoryTypeName);
+            var rawClock = CodesysOperations.ResolveNativeVisuControl("VisuFbAnalogClockElement");
+            Assert.AreEqual("VisuFbAnalogClockElement", rawClock.RepositoryTypeName);
+            Assert.IsNull(rawClock.EnumName);
+            Assert.AreEqual("VisuFbWebBrowser", CodesysOperations.ResolveNativeVisuControl("VisuFbWebBrowser").RepositoryTypeName);
             Assert.AreEqual("Rectangle", CodesysOperations.ResolveNativeVisuControl("unknown_widget").EnumName);
         }
 
@@ -477,6 +485,12 @@ namespace CodesysMcpTests
                     Assert.IsTrue(Array.Exists(initData.GetConstructors(), c => c.GetParameters().Length == 5),
                         $"Missing 5-arg VisualElemInitDataWithRepository ctor in {root}");
 
+                    Assert.IsNotNull(genericElem.GetProperty("Points"), $"Missing GenericVisualElem.Points in {root}");
+                    Assert.IsNotNull(genericElem.GetProperty("RectangleType"), $"Missing GenericVisualElem.RectangleType in {root}");
+                    Assert.IsNotNull(genericElem.GetMethod("SetRect", new[] { typeof(int), typeof(int), typeof(int), typeof(int) }));
+                    Assert.IsNotNull(genericElem.GetMethod("Offset", new[] { typeof(int), typeof(int) }));
+                    Assert.IsNotNull(genericElem.GetMethod("GetSurroundingRect", new[] { typeof(System.Drawing.Rectangle).MakeByRefType() }));
+
                     checkedCount++;
                 }
                 finally
@@ -619,6 +633,31 @@ namespace CodesysMcpTests
             var offlineRes = CodesysOperations.EditVisualization("Visu1");
             Assert.IsFalse(offlineRes.success);
             Assert.IsTrue(offlineRes.message.Contains("offline") || offlineRes.message.Contains("not available"));
+        }
+
+        [TestMethod]
+        public void TestParseVisuPoints()
+        {
+            Assert.IsNull(CodesysOperations.ParseVisuPoints(null));
+            Assert.IsNull(CodesysOperations.ParseVisuPoints(new List<int[]>()));
+            Assert.IsNull(CodesysOperations.ParseVisuPoints(new List<int[]> { new[] { 10 } }));
+
+            var pts = CodesysOperations.ParseVisuPoints(new List<int[]>
+            {
+                new[] { 10, 20 },
+                null,
+                new[] { 5 },
+                new[] { 100, 80 },
+                new[] { 50, 120 }
+            });
+            Assert.IsNotNull(pts);
+            Assert.AreEqual(3, pts.Length);
+            Assert.AreEqual(10, pts[0].X);
+            Assert.AreEqual(20, pts[0].Y);
+            Assert.AreEqual(100, pts[1].X);
+            Assert.AreEqual(80, pts[1].Y);
+            Assert.AreEqual(50, pts[2].X);
+            Assert.AreEqual(120, pts[2].Y);
         }
     }
 }

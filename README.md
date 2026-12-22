@@ -319,9 +319,9 @@ powershell -ExecutionPolicy Bypass -File run_tests.ps1
 
 ---
 
-## 📊 E2E Compatibility & Reliability Matrix (v1.9.0)
+## 📊 E2E Compatibility & Reliability Matrix (v1.10.0)
 
-In **v1.9.0**, all **60 registered MCP tools** (including expanded native Visu controls `Meter`/`Potentiometer`/`SpinControl`/`ComboBox`/`RadioButton`/`Frame`/`Table`/`Trend`, `frame_references` nesting, multi-page/dialog navigation `change_visu`/`open_dialog`/`close_dialog`, `edit_visualization` incremental editing & action replacement, modal dialog diagnostics, `reload_plugin` zero-restart hot-reload, and `Colors`/`Color variables` auto-routing) are tracked against real CODESYS IDEs across **8 functional categories** (`CODESYS V3.5 SP20 Patch 5` / `3.5.20.50` and `CODESYS V3.5 SP22 Patch 2 x64` / `3.5.22.20`).
+In **v1.10.0**, all **60 registered MCP tools** gain a categorized `initialize.instructions` agent capability map (covering all 7 capability groups and recommended workflows), native vertex shapes (`line`, `polygon`, `polyline`, `bezier_curve`) with exact `points` creation and editing via `_veVisualElem`, and raw `VisuFb*` repository type passthrough (57-control Visu matrix: `49/57 READY (86.0%)`, `8 NEEDS_CONFIG`, `0 FAIL`). Builds on **v1.9.0** (`Meter`/`Potentiometer`/`SpinControl`/`ComboBox`/`RadioButton`/`Frame`/`Table`/`Trend`, `frame_references` nesting, `change_visu`/`open_dialog`/`close_dialog`, `edit_visualization` incremental editing & action replacement, modal dialog diagnostics, `reload_plugin` zero-restart hot-reload, and `Colors`/`Color variables` auto-routing) tracked across **8 functional categories** (`CODESYS V3.5 SP20 Patch 5` / `3.5.20.50` and `CODESYS V3.5 SP22 Patch 2 x64` / `3.5.22.20`).
 
 | Functional Category | Tools | `3.5.20.50` (`CODESYS V3.5 SP20 Patch 5`) | `3.5.22.20` (`CODESYS V3.5 SP22 Patch 2`) |
 | :--- | :---: | :---: | :---: |

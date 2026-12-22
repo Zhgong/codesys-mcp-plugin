@@ -269,7 +269,15 @@ namespace CodesysMcp
                             ideProfile = env.ideProfile,
                             uiMode = env.uiMode
                         },
-                        instructions = "Open CODESYS projects are automatically mirrored one-way (CODESYS -> .st) into <project_dir>/.cds_mcp/src with a git repository that auto-commits on every save (save_project or IDE Ctrl+S). Call get_project_info to get the exact active mirrorDir. You can read .cds_mcp/src files and use git log/git diff to track changes; always use MCP tools (write_pou, create_method, delete_pou, etc.) to modify the CODESYS project (editing .st files directly does not write back)."
+                        instructions =
+                            "CODESYS Native MCP Server (60 tools). Key capability groups & workflows:\n" +
+                            "1. Project & Instances: get_project_info, list_codesys_instances, switch_codesys_instance, create_project, open_project, save_project, close_project, get_project_tree, get_devices, get_pou_list, get_tasks.\n" +
+                            "2. Code & Refactoring: read_pou, edit_pou (preferred for surgical block edits), write_pou (full replacement), create_pou, create_method, rename_pou, move_pou, delete_pou, search_code.\n" +
+                            "3. Build & Diagnostics: compile_project, get_compiler_messages, get_ide_messages, get_ui_indicator_status, get_diagnostics_summary, export_log_snapshot.\n" +
+                            "4. Online PLC & Testing: plc_login (mode=try_online_change|download, ensure_running=true), plc_logout, plc_control, get_online_status, read_variables, write_variable, write_struct, pulse_variable, wait_for_variable, force_variable.\n" +
+                            "5. Trace & Waveforms: get_trace_info, add_trace_variable, control_trace, read_trace_data, analyze_trace.\n" +
+                            "6. Visualization (HMI): create_visualization (native controls: button, label, textfield, lamp, switches, bar_display, progress_bar, slider, meter/potentiometer/spin_control/combo_box/radio_button/frame/table/trend, vertex shapes line/polygon/polyline/bezier_curve via points=[[x,y],...], or raw VisuFb* names; auto-routes Colors/Color variables; supports frame_references & change_visu/open_dialog/close_dialog), edit_visualization (call without operations first for read-only id inventory, then add/update/delete; call plc_logout before editing Visu), inspect_visu_bindings.\n" +
+                            "7. Mirror, Diff & Hot-Reload: Open projects are auto-mirrored one-way (CODESYS -> .st) into <project_dir>/.cds_mcp/src with git auto-commit on save (call get_project_info for mirrorDir; always edit via MCP tools, not .st files directly). Use get_diff, preview_diff, rollback_pou for safety, and reload_plugin for zero-restart DLL hot-reload."
                     }
                 };
             }
@@ -748,6 +756,20 @@ namespace CodesysMcp
                                         if (fr != null && !string.IsNullOrWhiteSpace(fr.ToString())) ctrlFrameRefs.Add(fr.ToString());
                                     }
                                 }
+                                List<int[]> ctrlPoints = null;
+                                if (cd.ContainsKey("points") && cd["points"] is System.Collections.IEnumerable ptEnum)
+                                {
+                                    ctrlPoints = new List<int[]>();
+                                    foreach (var pt in ptEnum)
+                                    {
+                                        if (pt is System.Collections.IEnumerable coords)
+                                        {
+                                            var cList = new List<int>();
+                                            foreach (var cVal in coords) { if (cVal != null) cList.Add(Convert.ToInt32(cVal)); }
+                                            if (cList.Count >= 2) ctrlPoints.Add(new[] { cList[0], cList[1] });
+                                        }
+                                    }
+                                }
                                 cvControls.Add(new VisuControlSpec
                                 {
                                     type = cd.ContainsKey("type") && cd["type"] != null ? cd["type"].ToString() : "label",
@@ -762,6 +784,7 @@ namespace CodesysMcp
                                     dialogModal = (cd.ContainsKey("dialog_modal") && cd["dialog_modal"] != null) ? (bool?)Convert.ToBoolean(cd["dialog_modal"]) : null,
                                     dialogCentered = (cd.ContainsKey("dialog_centered") && cd["dialog_centered"] != null) ? (bool?)Convert.ToBoolean(cd["dialog_centered"]) : null,
                                     frameReferences = ctrlFrameRefs,
+                                    points = ctrlPoints,
                                     toggleColorVariable = cd.ContainsKey("toggle_color_variable") && cd["toggle_color_variable"] != null ? cd["toggle_color_variable"].ToString() : string.Empty,
                                     fillColor = cd.ContainsKey("fill_color") && cd["fill_color"] != null ? cd["fill_color"].ToString() : string.Empty,
                                     frameColor = cd.ContainsKey("frame_color") && cd["frame_color"] != null ? cd["frame_color"].ToString() : string.Empty,
@@ -802,6 +825,20 @@ namespace CodesysMcp
                                         if (fr != null && !string.IsNullOrWhiteSpace(fr.ToString())) opFrameRefs.Add(fr.ToString());
                                     }
                                 }
+                                List<int[]> opPoints = null;
+                                if (od.ContainsKey("points") && od["points"] is System.Collections.IEnumerable optEnum)
+                                {
+                                    opPoints = new List<int[]>();
+                                    foreach (var pt in optEnum)
+                                    {
+                                        if (pt is System.Collections.IEnumerable coords)
+                                        {
+                                            var cList = new List<int>();
+                                            foreach (var cVal in coords) { if (cVal != null) cList.Add(Convert.ToInt32(cVal)); }
+                                            if (cList.Count >= 2) opPoints.Add(new[] { cList[0], cList[1] });
+                                        }
+                                    }
+                                }
                                 edvOps.Add(new VisuElementPatch
                                 {
                                     op = od.ContainsKey("op") && od["op"] != null ? od["op"].ToString() : string.Empty,
@@ -820,6 +857,7 @@ namespace CodesysMcp
                                     dialogModal = (od.ContainsKey("dialog_modal") && od["dialog_modal"] != null) ? (bool?)Convert.ToBoolean(od["dialog_modal"]) : null,
                                     dialogCentered = (od.ContainsKey("dialog_centered") && od["dialog_centered"] != null) ? (bool?)Convert.ToBoolean(od["dialog_centered"]) : null,
                                     frameReferences = opFrameRefs,
+                                    points = opPoints,
                                     toggleColorVariable = (od.ContainsKey("toggle_color_variable") && od["toggle_color_variable"] != null) ? od["toggle_color_variable"].ToString() : null,
                                     fillColor = (od.ContainsKey("fill_color") && od["fill_color"] != null) ? od["fill_color"].ToString() : null,
                                     frameColor = (od.ContainsKey("frame_color") && od["frame_color"] != null) ? od["frame_color"].ToString() : null,

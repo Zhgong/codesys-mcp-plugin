@@ -80,6 +80,7 @@ namespace CodesysMcp
         public int y { get; set; } = 20;
         public int width { get; set; } = 180;
         public int height { get; set; } = 40;
+        public List<int[]> points { get; set; } = null;
         public int fontSize { get; set; } = 12;
     }
 
@@ -116,6 +117,7 @@ namespace CodesysMcp
         public int? y { get; set; }
         public int? width { get; set; }
         public int? height { get; set; }
+        public List<int[]> points { get; set; }
         public string text { get; set; } = string.Empty;
     }
 
@@ -146,6 +148,7 @@ namespace CodesysMcp
         public int? y { get; set; }
         public int? width { get; set; }
         public int? height { get; set; }
+        public List<int[]> points { get; set; }
         public int? fontSize { get; set; }
     }
 
@@ -664,6 +667,39 @@ namespace CodesysMcp
                         RepositoryTypeName = "VisuFbElemSimple",
                         FallbackEnumName = "Ellipse"
                     };
+                case "line":
+                    return new NativeVisuControlMapping
+                    {
+                        NormalizedType = "line",
+                        EnumName = "Line",
+                        RepositoryTypeName = "VisuFbElemLine",
+                        FallbackEnumName = "Line"
+                    };
+                case "polygon":
+                    return new NativeVisuControlMapping
+                    {
+                        NormalizedType = "polygon",
+                        EnumName = "Polygon",
+                        RepositoryTypeName = "VisuFbElemPolygon",
+                        FallbackEnumName = "Polygon"
+                    };
+                case "polyline":
+                    return new NativeVisuControlMapping
+                    {
+                        NormalizedType = "polyline",
+                        EnumName = "Polyline",
+                        RepositoryTypeName = "VisuFbElemPolygon",
+                        FallbackEnumName = "Polyline"
+                    };
+                case "bezier_curve":
+                case "bezier":
+                    return new NativeVisuControlMapping
+                    {
+                        NormalizedType = "bezier_curve",
+                        EnumName = "BezierCurve",
+                        RepositoryTypeName = "VisuFbElemPolygon",
+                        FallbackEnumName = "BezierCurve"
+                    };
                 case "bar_display":
                     return new NativeVisuControlMapping
                     {
@@ -817,13 +853,26 @@ namespace CodesysMcp
                         FallbackEnumName = "Rectangle"
                     };
                 default:
-                    return new NativeVisuControlMapping
                     {
-                        NormalizedType = norm,
-                        EnumName = "Rectangle",
-                        RepositoryTypeName = "VisuFbElemSimple",
-                        FallbackEnumName = "Rectangle"
-                    };
+                        string rawType = (type ?? "label").Trim();
+                        if (rawType.StartsWith("VisuFb", StringComparison.OrdinalIgnoreCase))
+                        {
+                            return new NativeVisuControlMapping
+                            {
+                                NormalizedType = rawType,
+                                EnumName = null,
+                                RepositoryTypeName = rawType,
+                                FallbackEnumName = "Rectangle"
+                            };
+                        }
+                        return new NativeVisuControlMapping
+                        {
+                            NormalizedType = norm,
+                            EnumName = "Rectangle",
+                            RepositoryTypeName = "VisuFbElemSimple",
+                            FallbackEnumName = "Rectangle"
+                        };
+                    }
             }
         }
 
@@ -1566,6 +1615,215 @@ namespace CodesysMcp
             catch { return null; }
         }
 
+        public static System.Drawing.Point[] ParseVisuPoints(IList<int[]> rawPoints)
+        {
+            if (rawPoints == null || rawPoints.Count == 0) return null;
+            var pts = new List<System.Drawing.Point>();
+            foreach (var p in rawPoints)
+            {
+                if (p == null || p.Length < 2) continue;
+                pts.Add(new System.Drawing.Point(p[0], p[1]));
+            }
+            return pts.Count > 0 ? pts.ToArray() : null;
+        }
+
+        private static object GetReadOnlyRawElement(object elem)
+        {
+            if (elem == null) return null;
+            try
+            {
+                var roProp = elem.GetType().GetProperty("ReadOnlyElement",
+                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                if (roProp != null)
+                {
+                    var val = roProp.GetValue(elem, null);
+                    if (val != null) return val;
+                }
+                var roField = elem.GetType().GetField("_readOnlyElem",
+                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                if (roField != null) return roField.GetValue(elem);
+            }
+            catch { }
+            return null;
+        }
+
+        private static bool IsNonRectangularElement(object elem)
+        {
+            var raw = GetReadOnlyRawElement(elem);
+            if (raw == null) return false;
+            try
+            {
+                var rectTypeProp = raw.GetType().GetProperty("RectangleType");
+                if (rectTypeProp != null)
+                {
+                    return !Convert.ToBoolean(rectTypeProp.GetValue(raw, null));
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        private static object FindModifyableRawElement(object visuExt, int elemId)
+        {
+            if (visuExt == null) return null;
+            var getMod = visuExt.GetType().GetMethod("GetModifyable",
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            var modWrapper = getMod?.Invoke(visuExt, null);
+            var modObj = modWrapper?.GetType().GetProperty("Object")?.GetValue(modWrapper, null);
+            var rawElemList = modObj?.GetType().GetProperty("VisualElemList")?.GetValue(modObj, null) as System.Collections.IEnumerable;
+            if (rawElemList == null) return null;
+
+            foreach (var raw in rawElemList)
+            {
+                if (raw == null) continue;
+                var idProp = raw.GetType().GetProperty("Id") ?? raw.GetType().GetProperty("ElementId");
+                if (idProp != null && Convert.ToInt32(idProp.GetValue(raw, null)) == elemId)
+                {
+                    return raw;
+                }
+            }
+            return null;
+        }
+
+        private static bool TryGetSurroundingRect(object rawElem, out System.Drawing.Rectangle rect)
+        {
+            rect = System.Drawing.Rectangle.Empty;
+            if (rawElem == null) return false;
+            try
+            {
+                var m = rawElem.GetType().GetMethod("GetSurroundingRect",
+                    new[] { typeof(System.Drawing.Rectangle).MakeByRefType() });
+                if (m == null) return false;
+                object[] invokeArgs = new object[] { rect };
+                m.Invoke(rawElem, invokeArgs);
+                if (invokeArgs[0] is System.Drawing.Rectangle r)
+                {
+                    rect = r;
+                    return true;
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        private static bool TryApplyVertexGeometry(
+            object visuExt,
+            object elem,
+            IList<int[]> points,
+            int? x,
+            int? y,
+            int? width,
+            int? height,
+            bool isUpdate,
+            List<string> warnings,
+            string label)
+        {
+            if (visuExt == null || elem == null) return false;
+            try
+            {
+                var getId = elem.GetType().GetMethod("get_id", Type.EmptyTypes);
+                int elemId = getId != null ? Convert.ToInt32(getId.Invoke(elem, null)) : -1;
+                var rawElem = FindModifyableRawElement(visuExt, elemId);
+                if (rawElem == null)
+                {
+                    warnings?.Add($"{label}: modifyable raw element id={elemId} not found for vertex geometry.");
+                    return false;
+                }
+
+                var parsedPts = ParseVisuPoints(points);
+                if (parsedPts != null && parsedPts.Length >= 2)
+                {
+                    var anyInstance = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+                    var innerField = rawElem.GetType().GetField("_veVisualElem", anyInstance);
+                    var inner = innerField != null ? innerField.GetValue(rawElem) : null;
+                    if (inner != null)
+                    {
+                        var it = inner.GetType();
+                        var modifyPt = it.GetMethod("ModifyPoint", anyInstance, null, new[] { typeof(int), typeof(System.Drawing.Point) }, null);
+                        var countProp = it.GetProperty("PointCount", anyInstance);
+                        if (modifyPt != null && countProp != null)
+                        {
+                            int curCount = Convert.ToInt32(countProp.GetValue(inner, null));
+                            int common = Math.Min(curCount, parsedPts.Length);
+                            for (int i = 0; i < common; i++)
+                                modifyPt.Invoke(inner, new object[] { i, parsedPts[i] });
+
+                            if (parsedPts.Length > curCount)
+                            {
+                                var addPt = it.GetMethod("AddPoint", anyInstance, null, new[] { typeof(System.Drawing.Point) }, null);
+                                if (addPt != null)
+                                {
+                                    for (int i = curCount; i < parsedPts.Length; i++)
+                                        addPt.Invoke(inner, new object[] { parsedPts[i] });
+                                }
+                            }
+                            else if (parsedPts.Length < curCount)
+                            {
+                                var removePt = it.GetMethod("RemovePoint", anyInstance, null, new[] { typeof(int) }, null);
+                                if (removePt != null)
+                                {
+                                    for (int i = curCount - 1; i >= parsedPts.Length; i--)
+                                        removePt.Invoke(inner, new object[] { i });
+                                }
+                            }
+
+                            var updateCenter = it.GetMethod("UpdateRectCenter", anyInstance, null, Type.EmptyTypes, null);
+                            if (updateCenter != null) updateCenter.Invoke(inner, null);
+                            return true;
+                        }
+                    }
+
+                    var setRectFallback = rawElem.GetType().GetMethod("SetRect", new[] { typeof(int), typeof(int), typeof(int), typeof(int) });
+                    if (setRectFallback != null)
+                    {
+                        int minX = parsedPts.Min(p => p.X);
+                        int minY = parsedPts.Min(p => p.Y);
+                        int maxX = parsedPts.Max(p => p.X);
+                        int maxY = parsedPts.Max(p => p.Y);
+                        setRectFallback.Invoke(rawElem, new object[] { minX, minY, Math.Max(1, maxX - minX), Math.Max(1, maxY - minY) });
+                        return true;
+                    }
+
+                    warnings?.Add($"{label}: Points property not writable on {rawElem.GetType().Name}.");
+                    return false;
+                }
+
+                if (x.HasValue || y.HasValue || width.HasValue || height.HasValue)
+                {
+                    System.Drawing.Rectangle curRect;
+                    TryGetSurroundingRect(rawElem, out curRect);
+
+                    if (isUpdate && !width.HasValue && !height.HasValue)
+                    {
+                        int dx = (x ?? curRect.X) - curRect.X;
+                        int dy = (y ?? curRect.Y) - curRect.Y;
+                        var offsetMethod = rawElem.GetType().GetMethod("Offset", new[] { typeof(int), typeof(int) });
+                        if (offsetMethod != null)
+                        {
+                            offsetMethod.Invoke(rawElem, new object[] { dx, dy });
+                            return true;
+                        }
+                    }
+
+                    int left = x ?? curRect.X;
+                    int top = y ?? curRect.Y;
+                    int w = width.HasValue && width.Value > 0 ? width.Value : Math.Max(1, curRect.Width);
+                    int h = height.HasValue && height.Value > 0 ? height.Value : Math.Max(1, curRect.Height);
+                    var setRectMethod = rawElem.GetType().GetMethod("SetRect", new[] { typeof(int), typeof(int), typeof(int), typeof(int) });
+                    if (setRectMethod != null)
+                    {
+                        setRectMethod.Invoke(rawElem, new object[] { left, top, w, h });
+                        return true;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                warnings?.Add($"{label}: vertex geometry update failed: {(ex.InnerException ?? ex).Message}");
+            }
+            return false;
+        }
+
         private static VisuElementInfo ReadVisuElementInfo(object elem, int index)
         {
             var info = new VisuElementInfo { index = index };
@@ -1578,18 +1836,10 @@ namespace CodesysMcp
             }
             catch { }
 
+            object raw = GetReadOnlyRawElement(elem);
+            bool nonRect = false;
             try
             {
-                object raw = null;
-                var roProp = elem.GetType().GetProperty("ReadOnlyElement",
-                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-                if (roProp != null) raw = roProp.GetValue(elem, null);
-                if (raw == null)
-                {
-                    var roField = elem.GetType().GetField("_readOnlyElem",
-                        System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-                    if (roField != null) raw = roField.GetValue(elem);
-                }
                 if (raw != null)
                 {
                     var rt = raw.GetType();
@@ -1598,6 +1848,9 @@ namespace CodesysMcp
                     var typeName = rt.GetProperty("TypeName")?.GetValue(raw, null)?.ToString();
                     info.name = instName ?? string.Empty;
                     info.type = !string.IsNullOrEmpty(typeName) ? typeName : (elemName ?? string.Empty);
+
+                    var rectTypeProp = rt.GetProperty("RectangleType");
+                    if (rectTypeProp != null) nonRect = !Convert.ToBoolean(rectTypeProp.GetValue(raw, null));
                 }
             }
             catch { }
@@ -1606,6 +1859,31 @@ namespace CodesysMcp
             info.y = TryGetIntProp(elem, "Position.Y");
             info.width = TryGetIntProp(elem, "Position.Width");
             info.height = TryGetIntProp(elem, "Position.Height");
+
+            if (raw != null && (nonRect || !info.x.HasValue || !info.y.HasValue))
+            {
+                System.Drawing.Rectangle r;
+                if (TryGetSurroundingRect(raw, out r))
+                {
+                    info.x = r.X;
+                    info.y = r.Y;
+                    info.width = r.Width;
+                    info.height = r.Height;
+                }
+                if (nonRect)
+                {
+                    try
+                    {
+                        var ptsVal = raw.GetType().GetProperty("Points")?.GetValue(raw, null) as System.Drawing.Point[];
+                        if (ptsVal != null && ptsVal.Length > 0)
+                        {
+                            info.points = ptsVal.Select(pt => new[] { pt.X, pt.Y }).ToList();
+                        }
+                    }
+                    catch { }
+                }
+            }
+
             var txtObj = TryGetVisuPropertyValue(elem, new[] { "Texts.Text", "Text properties.Text", "Text" });
             info.text = txtObj != null ? txtObj.ToString() : string.Empty;
             return info;
@@ -1672,28 +1950,7 @@ namespace CodesysMcp
             if (visuExt == null) return false;
             try
             {
-                var getMod = visuExt.GetType().GetMethod("GetModifyable",
-                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-                var modWrapper = getMod?.Invoke(visuExt, null);
-                var modObj = modWrapper?.GetType().GetProperty("Object")?.GetValue(modWrapper, null);
-                var rawElemList = modObj?.GetType().GetProperty("VisualElemList")?.GetValue(modObj, null) as System.Collections.IEnumerable;
-                if (rawElemList == null)
-                {
-                    warnings?.Add($"{label}: VisualElemList not accessible on modifyable object.");
-                    return false;
-                }
-
-                object targetRawElem = null;
-                foreach (var raw in rawElemList)
-                {
-                    if (raw == null) continue;
-                    var idProp = raw.GetType().GetProperty("Id") ?? raw.GetType().GetProperty("ElementId");
-                    if (idProp != null && Convert.ToInt32(idProp.GetValue(raw, null)) == elemId)
-                    {
-                        targetRawElem = raw;
-                        break;
-                    }
-                }
+                var targetRawElem = FindModifyableRawElement(visuExt, elemId);
                 if (targetRawElem == null)
                 {
                     warnings?.Add($"{label}: raw element id={elemId} not found in VisualElemList.");
@@ -1973,10 +2230,17 @@ namespace CodesysMcp
             int w = ctrl.width > 0 ? ctrl.width : 180;
             int h = ctrl.height > 0 ? ctrl.height : 40;
 
-            TrySetVisuProperty(elem, new[] { "Position.X" }, ctrl.x, warnings, label);
-            TrySetVisuProperty(elem, new[] { "Position.Y" }, ctrl.y, warnings, label);
-            TrySetVisuProperty(elem, new[] { "Position.Width" }, w, warnings, label);
-            TrySetVisuProperty(elem, new[] { "Position.Height" }, h, warnings, label);
+            if (IsNonRectangularElement(elem) || (ctrl.points != null && ctrl.points.Count >= 2))
+            {
+                TryApplyVertexGeometry(visuExt, elem, ctrl.points, ctrl.x, ctrl.y, w, h, false, warnings, label);
+            }
+            else
+            {
+                TrySetVisuProperty(elem, new[] { "Position.X" }, ctrl.x, warnings, label);
+                TrySetVisuProperty(elem, new[] { "Position.Y" }, ctrl.y, warnings, label);
+                TrySetVisuProperty(elem, new[] { "Position.Width" }, w, warnings, label);
+                TrySetVisuProperty(elem, new[] { "Position.Height" }, h, warnings, label);
+            }
 
             if (!string.IsNullOrEmpty(ctrl.text))
             {
@@ -2556,10 +2820,18 @@ namespace CodesysMcp
                                 continue;
                             }
 
-                            if (p.x.HasValue) TrySetVisuProperty(elem, new[] { "Position.X" }, p.x.Value, warnings, label);
-                            if (p.y.HasValue) TrySetVisuProperty(elem, new[] { "Position.Y" }, p.y.Value, warnings, label);
-                            if (p.width.HasValue) TrySetVisuProperty(elem, new[] { "Position.Width" }, p.width.Value, warnings, label);
-                            if (p.height.HasValue) TrySetVisuProperty(elem, new[] { "Position.Height" }, p.height.Value, warnings, label);
+                            if ((p.points != null && p.points.Count >= 2) ||
+                                (IsNonRectangularElement(elem) && (p.x.HasValue || p.y.HasValue || p.width.HasValue || p.height.HasValue)))
+                            {
+                                TryApplyVertexGeometry(visuExt, elem, p.points, p.x, p.y, p.width, p.height, true, warnings, label);
+                            }
+                            else
+                            {
+                                if (p.x.HasValue) TrySetVisuProperty(elem, new[] { "Position.X" }, p.x.Value, warnings, label);
+                                if (p.y.HasValue) TrySetVisuProperty(elem, new[] { "Position.Y" }, p.y.Value, warnings, label);
+                                if (p.width.HasValue) TrySetVisuProperty(elem, new[] { "Position.Width" }, p.width.Value, warnings, label);
+                                if (p.height.HasValue) TrySetVisuProperty(elem, new[] { "Position.Height" }, p.height.Value, warnings, label);
+                            }
 
                             if (p.text != null)
                             {
@@ -2660,6 +2932,7 @@ namespace CodesysMcp
                                 y = p.y ?? 20,
                                 width = p.width ?? 180,
                                 height = p.height ?? 40,
+                                points = p.points,
                                 fontSize = p.fontSize ?? 12
                             };
                             var elem = AddVisuControlElement(
