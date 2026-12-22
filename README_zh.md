@@ -319,9 +319,9 @@ powershell -ExecutionPolicy Bypass -File run_tests.ps1
 
 ---
 
-## 📊 E2E 版本兼容性与可靠性矩阵 (Reliability Matrix, v1.10.0)
+## 📊 E2E 版本兼容性与可靠性矩阵 (Reliability Matrix, v1.10.1)
 
-在 **v1.10.0** 中，全部 **60 项 MCP 工具**新增了结构化的 `initialize.instructions` Agent 能力地图（覆盖 7 大功能分组与推荐工作流），支持原生顶点图形（`line` / `polygon` / `polyline` / `bezier_curve`）通过 `_veVisualElem` 精确读写 `points`，以及原始 `VisuFb*` 控件类型透传（57 控件 Visu 矩阵：`49/57 READY (86.0%)`、`8 NEEDS_CONFIG`、`0 FAIL`）。延续 **v1.9.0** 能力（`Meter`/`Potentiometer`/`SpinControl`/`ComboBox`/`RadioButton`/`Frame`/`Table`/`Trend` 原生控件、`frame_references` 子画面嵌套、`change_visu`/`open_dialog`/`close_dialog` 多页与弹窗导航、`edit_visualization` 局部增量编辑与动作替换、模态弹窗探测上报、`reload_plugin` 零重启热更新与 `Colors`/`Color variables` 自动分流），在 **`CODESYS V3.5 SP20 Patch 5`（`3.5.20.50`）** 与 **`CODESYS V3.5 SP22 Patch 2 x64`（`3.5.22.20`）** 真机与双版本真 DLL 契约测试下完成验证。
+在 **v1.10.1** 中，全部 **60 项 MCP 工具**新增了可执行 **`hints`** 反馈提示（未知工具名/别名联想、参数名拼错修正、`read_variables` 去 `Application.` 前缀指引、在线登录创建 Visu 时的 `plc_logout()` 指引），消除 `read_variables` 全错与 `create_visualization` `no_changes` 的假成功返回，补齐 **60/60** 标准 MCP **`annotations`**（`readOnlyHint`、`destructiveHint`、`idempotentHint`），并将 `get_project_info` 升级为一次调用拿全貌的 **LOD-0 状态快照**（新增 `isLoggedIn`、`plcApplicationState`、`plcIsException`、`lastCompileErrors`、`lastCompileWarnings`、`activePipeName`）。延续 **v1.10.0**（`initialize.instructions` 能力地图、原生顶点图形 `line`/`polygon`/`polyline`/`bezier_curve`、`VisuFb*` 原始透传；57 控件 Visu 矩阵：`49/57 READY (86.0%)`、`8 NEEDS_CONFIG`、`0 FAIL`）与 **v1.9.0** 能力（`Meter`/`Potentiometer`/`SpinControl`/`ComboBox`/`RadioButton`/`Frame`/`Table`/`Trend`、`frame_references` 子画面嵌套、`change_visu`/`open_dialog`/`close_dialog`、`edit_visualization` 局部增量编辑与动作替换、模态弹窗探测上报、`reload_plugin` 零重启热更新与 `Colors`/`Color variables` 自动分流），在 **`CODESYS V3.5 SP20 Patch 5`（`3.5.20.50`）** 与 **`CODESYS V3.5 SP22 Patch 2 x64`（`3.5.22.20`）** 真机与双版本真 DLL 契约测试下完成验证。
 
 | 功能模块 | 工具数 | `3.5.20.50` (`CODESYS V3.5 SP20 Patch 5`) | `3.5.22.20` (`CODESYS V3.5 SP22 Patch 2`) |
 | :--- | :---: | :---: | :---: |

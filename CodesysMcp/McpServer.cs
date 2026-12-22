@@ -327,6 +327,13 @@ namespace CodesysMcp
                         ex = ex.InnerException;
                     }
                     string stackDiag = CodesysOnlineHelper.EnsureExecutionStack();
+                    string paramHint = null;
+                    if (ex is ArgumentException && !string.IsNullOrEmpty(toolName))
+                    {
+                        var expectedProps = GetToolSchemaPropertyNames(toolName);
+                        paramHint = McpFeedbackHelper.SuggestClosestParameter(toolName, arguments, expectedProps);
+                    }
+                    string hintSuffix = !string.IsNullOrEmpty(paramHint) ? $" [Hint: {paramHint}]" : string.Empty;
                     CodesysContext.LogToIde($"[ERROR] MCP Tool '{toolName}' failed: {ex.Message} | StackDiag: {stackDiag} | Trace: {ex.StackTrace}");
                     return new
                     {
@@ -336,7 +343,7 @@ namespace CodesysMcp
                         {
                             content = new[]
                             {
-                                new { type = "text", text = $"Error executing tool: {ex.Message} [Diag: {stackDiag}] [StackTrace: {ex.StackTrace}]" }
+                                new { type = "text", text = $"Error executing tool: {ex.Message}{hintSuffix} [Diag: {stackDiag}] [StackTrace: {ex.StackTrace}]" }
                             },
                             isError = true
                         }
@@ -1125,7 +1132,8 @@ namespace CodesysMcp
                     return ServerBootstrap.ScheduleHotReload(reloadDllPath, reloadDelayMs);
 
                 default:
-                    throw new NotSupportedException($"Tool '{name}' is not recognized.");
+                    string toolHint = McpFeedbackHelper.SuggestClosestTool(name, GetRegisteredToolNames());
+                    throw new NotSupportedException($"Tool '{name}' is not recognized. Hint: {toolHint}");
             }
         }
     }

@@ -153,6 +153,10 @@ namespace CodesysMcp
                 }
 
                 res.success = res.errorCount == 0;
+                if (string.IsNullOrEmpty(category) || string.Equals(category, "Build", StringComparison.OrdinalIgnoreCase))
+                {
+                    RecordLastCompileStats(res.errorCount, res.warningCount);
+                }
                 return res;
             });
         }

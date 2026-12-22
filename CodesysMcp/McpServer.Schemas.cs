@@ -1,11 +1,199 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 
 namespace CodesysMcp
 {
+    public class ToolAnnotationInfo
+    {
+        public bool readOnlyHint { get; set; }
+        public bool destructiveHint { get; set; }
+        public bool idempotentHint { get; set; }
+    }
+
     public partial class McpServer
     {
-        public static int RegisteredToolCount => GetToolDefinitions().Length;
+        private static readonly HashSet<string> ReadOnlyTools = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "get_project_info",
+            "get_project_tree",
+            "read_pou",
+            "get_compiler_messages",
+            "get_message_categories",
+            "search_code",
+            "get_diff",
+            "get_ide_messages",
+            "preview_diff",
+            "get_online_status",
+            "inspect_online",
+            "read_variables",
+            "wait_for_variable",
+            "get_trace_info",
+            "read_struct",
+            "read_array",
+            "get_ui_indicator_status",
+            "capture_ide_screenshot",
+            "analyze_trace",
+            "read_plc_logs",
+            "read_device_log",
+            "list_codesys_instances",
+            "list_visualizations",
+            "export_visu_xml",
+            "inspect_visu_bindings"
+        };
+
+        private static readonly HashSet<string> DestructiveTools = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "close_project",
+            "write_pou",
+            "delete_pou",
+            "rollback_pou",
+            "plc_login",
+            "plc_control",
+            "write_variable",
+            "pulse_variable",
+            "unforce_variables",
+            "batch_write_variables",
+            "write_struct",
+            "import_visu_xml",
+            "create_visualization",
+            "edit_visualization",
+            "reload_plugin"
+        };
+
+        private static readonly HashSet<string> IdempotentWriteTools = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "open_project",
+            "create_project",
+            "save_project",
+            "compile_project",
+            "sync_sources_to_disk",
+            "create_boot_application",
+            "plc_logout",
+            "switch_codesys_instance",
+            "setup_plc_logger",
+            "setup_device_logger"
+        };
+
+        public static ToolAnnotationInfo GetToolAnnotation(string toolName)
+        {
+            if (!string.IsNullOrEmpty(toolName) && ReadOnlyTools.Contains(toolName))
+            {
+                return new ToolAnnotationInfo
+                {
+                    readOnlyHint = true,
+                    destructiveHint = false,
+                    idempotentHint = true
+                };
+            }
+
+            if (!string.IsNullOrEmpty(toolName) && DestructiveTools.Contains(toolName))
+            {
+                bool idempotent = string.Equals(toolName, "write_pou", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(toolName, "write_variable", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(toolName, "write_struct", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(toolName, "batch_write_variables", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(toolName, "unforce_variables", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(toolName, "rollback_pou", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(toolName, "close_project", StringComparison.OrdinalIgnoreCase);
+                return new ToolAnnotationInfo
+                {
+                    readOnlyHint = false,
+                    destructiveHint = true,
+                    idempotentHint = idempotent
+                };
+            }
+
+            if (!string.IsNullOrEmpty(toolName) && IdempotentWriteTools.Contains(toolName))
+            {
+                return new ToolAnnotationInfo
+                {
+                    readOnlyHint = false,
+                    destructiveHint = false,
+                    idempotentHint = true
+                };
+            }
+
+            return new ToolAnnotationInfo
+            {
+                readOnlyHint = false,
+                destructiveHint = false,
+                idempotentHint = false
+            };
+        }
+
+        public static bool HasExplicitAnnotation(string toolName)
+        {
+            if (string.IsNullOrEmpty(toolName)) return false;
+            return ReadOnlyTools.Contains(toolName)
+                || DestructiveTools.Contains(toolName)
+                || IdempotentWriteTools.Contains(toolName)
+                || toolName == "edit_pou"
+                || toolName == "create_folder"
+                || toolName == "move_pou"
+                || toolName == "rename_pou"
+                || toolName == "create_interface"
+                || toolName == "create_method"
+                || toolName == "create_property"
+                || toolName == "add_trace_variable"
+                || toolName == "control_trace"
+                || toolName == "inject_code_log";
+        }
+
+        public static string[] GetRegisteredToolNames()
+        {
+            var defs = GetRawToolDefinitions();
+            var names = new List<string>(defs.Length);
+            foreach (var d in defs)
+            {
+                var prop = d?.GetType().GetProperty("name");
+                var name = prop?.GetValue(d)?.ToString();
+                if (!string.IsNullOrEmpty(name)) names.Add(name);
+            }
+            return names.ToArray();
+        }
+
+        public static string[] GetToolSchemaPropertyNames(string toolName)
+        {
+            if (string.IsNullOrWhiteSpace(toolName)) return new string[0];
+            var defs = GetRawToolDefinitions();
+            foreach (var d in defs)
+            {
+                var name = d?.GetType().GetProperty("name")?.GetValue(d)?.ToString();
+                if (!string.Equals(name, toolName, StringComparison.OrdinalIgnoreCase)) continue;
+                var schema = d.GetType().GetProperty("inputSchema")?.GetValue(d);
+                var propsObj = schema?.GetType().GetProperty("properties")?.GetValue(schema);
+                if (propsObj == null) return new string[0];
+                return propsObj.GetType().GetProperties().Select(p => p.Name).ToArray();
+            }
+            return new string[0];
+        }
+
+        public static int RegisteredToolCount => GetRawToolDefinitions().Length;
+
         public static object[] GetToolDefinitions()
+        {
+            var raw = GetRawToolDefinitions();
+            var wrapped = new object[raw.Length];
+            for (int i = 0; i < raw.Length; i++)
+            {
+                var item = raw[i];
+                var t = item.GetType();
+                string name = t.GetProperty("name")?.GetValue(item)?.ToString();
+                string desc = t.GetProperty("description")?.GetValue(item)?.ToString();
+                object schema = t.GetProperty("inputSchema")?.GetValue(item);
+                wrapped[i] = new
+                {
+                    name,
+                    description = desc,
+                    inputSchema = schema,
+                    annotations = GetToolAnnotation(name)
+                };
+            }
+            return wrapped;
+        }
+
+        private static object[] GetRawToolDefinitions()
         {
             return new object[]
             {

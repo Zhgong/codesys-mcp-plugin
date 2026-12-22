@@ -62,7 +62,9 @@ namespace CodesysMcp
     public class ReadVariablesResult
     {
         public bool success { get; set; }
+        public int invalidCount { get; set; }
         public Dictionary<string, string> values { get; set; } = new Dictionary<string, string>();
+        public List<string> hints { get; set; } = new List<string>();
         public string message { get; set; }
     }
 

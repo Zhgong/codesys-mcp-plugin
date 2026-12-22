@@ -104,6 +104,7 @@ namespace CodesysMcp
         public int conflictsResolved { get; set; }
         public string xmlPath { get; set; }
         public List<string> warnings { get; set; } = new List<string>();
+        public List<string> hints { get; set; } = new List<string>();
         public string message { get; set; }
     }
 
@@ -163,6 +164,7 @@ namespace CodesysMcp
         public int deleted { get; set; }
         public List<VisuElementInfo> elements { get; set; } = new List<VisuElementInfo>();
         public List<string> warnings { get; set; } = new List<string>();
+        public List<string> hints { get; set; } = new List<string>();
         public string message { get; set; }
     }
 
@@ -2623,9 +2625,21 @@ namespace CodesysMcp
             if (!string.IsNullOrEmpty(fallbackReason))
                 warnings.Add($"Native API unavailable, used XML fallback: {fallbackReason}");
 
+            bool noChanges = string.Equals(imp.importResult, "no_changes", StringComparison.OrdinalIgnoreCase);
+            var hints = McpFeedbackHelper.BuildVisuCreateHints(cleanName, fallbackReason, imp.importResult);
+            bool effectiveSuccess = imp.success && !noChanges;
+
+            string msg;
+            if (noChanges)
+                msg = $"Visualization '{cleanName}' was NOT modified (XML fallback returned no_changes).";
+            else if (imp.success)
+                msg = $"Created Visualization '{cleanName}' with {(controls != null ? controls.Count : 0)} control(s) via XML fallback ({imp.importResult}).";
+            else
+                msg = imp.message;
+
             return new VisuCreateResult
             {
-                success = imp.success,
+                success = effectiveSuccess,
                 visuName = cleanName,
                 elementCount = controls != null ? controls.Count : 0,
                 creationMode = "xml_fallback",
@@ -2633,9 +2647,8 @@ namespace CodesysMcp
                 conflictsResolved = imp.conflictsResolved,
                 xmlPath = tempPath,
                 warnings = warnings,
-                message = imp.success
-                    ? $"Created Visualization '{cleanName}' with {(controls != null ? controls.Count : 0)} control(s) via XML fallback ({imp.importResult})."
-                    : imp.message
+                hints = hints,
+                message = msg
             };
         }
 

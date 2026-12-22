@@ -46,6 +46,12 @@ namespace CodesysMcp
         public string ideExePath { get; set; }
         public string uiMode { get; set; }
         public string mcpServerVersion { get; set; }
+        public bool isLoggedIn { get; set; }
+        public string plcApplicationState { get; set; }
+        public bool plcIsException { get; set; }
+        public int? lastCompileErrors { get; set; }
+        public int? lastCompileWarnings { get; set; }
+        public string activePipeName { get; set; }
     }
 
     public class TreeNodeResult
@@ -262,11 +268,36 @@ namespace CodesysMcp
             CodesysOnlineHelper.ClearDutMembersCache();
         }
 
+        private static int? _lastCompileErrors;
+        private static int? _lastCompileWarnings;
+
+        public static void RecordLastCompileStats(int errors, int warnings)
+        {
+            _lastCompileErrors = errors;
+            _lastCompileWarnings = warnings;
+        }
+
         public static ProjectInfoResult GetProjectInfo()
         {
             return CodesysContext.RunOnPrimaryThread(() =>
             {
                 var env = CodesysIdeUiHelper.GetIdeEnvironmentInfo();
+                bool isLoggedIn = false;
+                string plcState = "Offline";
+                bool plcIsException = false;
+                try
+                {
+                    var online = CodesysOnlineHelper.GetOnlineStatus();
+                    if (online != null)
+                    {
+                        isLoggedIn = online.isLoggedIn;
+                        plcState = string.IsNullOrWhiteSpace(online.applicationState) ? "Offline" : online.applicationState;
+                        plcIsException = online.isException;
+                    }
+                }
+                catch { }
+
+                string pipeName = ServerBootstrap.ActivePipeName ?? McpServer.DefaultPipeName;
                 var proj = CodesysContext.PrimaryProject;
                 if (proj == null)
                 {
@@ -277,7 +308,13 @@ namespace CodesysMcp
                         ideProfile = env.ideProfile,
                         ideExePath = env.ideExePath,
                         uiMode = env.uiMode,
-                        mcpServerVersion = env.mcpServerVersion
+                        mcpServerVersion = env.mcpServerVersion,
+                        isLoggedIn = isLoggedIn,
+                        plcApplicationState = plcState,
+                        plcIsException = plcIsException,
+                        lastCompileErrors = _lastCompileErrors,
+                        lastCompileWarnings = _lastCompileWarnings,
+                        activePipeName = pipeName
                     };
                 }
 
@@ -309,7 +346,13 @@ namespace CodesysMcp
                     ideProfile = env.ideProfile,
                     ideExePath = env.ideExePath,
                     uiMode = env.uiMode,
-                    mcpServerVersion = env.mcpServerVersion
+                    mcpServerVersion = env.mcpServerVersion,
+                    isLoggedIn = isLoggedIn,
+                    plcApplicationState = plcState,
+                    plcIsException = plcIsException,
+                    lastCompileErrors = _lastCompileErrors,
+                    lastCompileWarnings = _lastCompileWarnings,
+                    activePipeName = pipeName
                 };
             });
         }

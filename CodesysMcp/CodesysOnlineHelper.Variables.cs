@@ -487,8 +487,24 @@ namespace CodesysMcp
                     ReadRawValuesCore(onlineApp, staleRawKeys, staleCleanExprs, res.values);
                 }
 
-                res.success = true;
-                res.message = $"Successfully read {res.values.Count} variable(s).";
+                res.hints = McpFeedbackHelper.BuildReadVariablesHints(res.values, out int invalidCount);
+                res.invalidCount = invalidCount;
+
+                if (res.values.Count > 0 && invalidCount == res.values.Count)
+                {
+                    res.success = false;
+                    res.message = $"0/{res.values.Count} variable(s) read; all {invalidCount} expression(s) returned errors.";
+                }
+                else if (invalidCount > 0)
+                {
+                    res.success = true;
+                    res.message = $"Partially read {res.values.Count - invalidCount}/{res.values.Count} variable(s) ({invalidCount} invalid expression(s)).";
+                }
+                else
+                {
+                    res.success = true;
+                    res.message = $"Successfully read {res.values.Count} variable(s).";
+                }
                 return res;
             });
         }
