@@ -319,9 +319,9 @@ powershell -ExecutionPolicy Bypass -File run_tests.ps1
 
 ---
 
-## 📊 E2E Compatibility & Reliability Matrix (v1.10.1)
+## 📊 E2E Compatibility & Reliability Matrix (v1.10.2)
 
-In **v1.10.1**, all **60 registered MCP tools** gain actionable end-of-response **`hints`** (tool-name alias/fuzzy suggestions, wrong-parameter suggestions, `Application.` prefix stripping on `read_variables`, and `plc_logout()` guidance on logged-in `create_visualization`), eliminate false `success: true` on `read_variables` all-error and `create_visualization` `no_changes`, declare standard MCP **`annotations`** (`readOnlyHint`, `destructiveHint`, `idempotentHint`) on 60/60 tools, and upgrade `get_project_info` into a single-call **LOD-0 status snapshot** (`isLoggedIn`, `plcApplicationState`, `plcIsException`, `lastCompileErrors`, `lastCompileWarnings`, `activePipeName`). Builds on **v1.10.0** (`initialize.instructions` agent capability map, native vertex shapes `line`/`polygon`/`polyline`/`bezier_curve` via `_veVisualElem`, raw `VisuFb*` passthrough; 57-control Visu matrix: `49/57 READY (86.0%)`, `8 NEEDS_CONFIG`, `0 FAIL`) and **v1.9.0** (`Meter`/`Potentiometer`/`SpinControl`/`ComboBox`/`RadioButton`/`Frame`/`Table`/`Trend`, `frame_references` nesting, `change_visu`/`open_dialog`/`close_dialog`, `edit_visualization`, modal dialog diagnostics, `reload_plugin` zero-restart hot-reload, and `Colors`/`Color variables` auto-routing) tracked across **8 functional categories** (`CODESYS V3.5 SP20 Patch 5` / `3.5.20.50` and `CODESYS V3.5 SP22 Patch 2 x64` / `3.5.22.20`).
+In **v1.10.2**, the plugin adds a non-blocking, fail-silent **GitHub Releases update check** (TLS 1.2, 3s timeout, 24-hour local cache under `%LOCALAPPDATA%\CodesysMcp\update_check.json`, opt-out via `CODESYS_MCP_DISABLE_UPDATE_CHECK=1`, notify-only) surfacing update reminders in the IDE status strip tooltip/diagnostics and `get_project_info` (`updateAvailable`, `latestVersion`, `releaseUrl`, `hints`). Builds on **v1.10.1** (actionable end-of-response **`hints`**, elimination of false `success: true`, MCP **`annotations`** on 60/60 tools, and `get_project_info` **LOD-0 status snapshot**), **v1.10.0** (`initialize.instructions` agent capability map, native vertex shapes `line`/`polygon`/`polyline`/`bezier_curve` via `_veVisualElem`, raw `VisuFb*` passthrough; 57-control Visu matrix: `49/57 READY (86.0%)`, `8 NEEDS_CONFIG`, `0 FAIL`), and **v1.9.0** (`Meter`/`Potentiometer`/`SpinControl`/`ComboBox`/`RadioButton`/`Frame`/`Table`/`Trend`, `frame_references` nesting, `change_visu`/`open_dialog`/`close_dialog`, `edit_visualization`, modal dialog diagnostics, `reload_plugin`, and `Colors`/`Color variables` auto-routing) tracked across **8 functional categories** (`CODESYS V3.5 SP20 Patch 5` / `3.5.20.50` and `CODESYS V3.5 SP22 Patch 2 x64` / `3.5.22.20`).
 
 | Functional Category | Tools | `3.5.20.50` (`CODESYS V3.5 SP20 Patch 5`) | `3.5.22.20` (`CODESYS V3.5 SP22 Patch 2`) |
 | :--- | :---: | :---: | :---: |
@@ -353,4 +353,4 @@ powershell -ExecutionPolicy Bypass -File package_release.ps1
 
 ## 📄 License
 
-MIT License. See [LICENSE](LICENSE) for details.
+MIT + NO CLAUDE License (MITNC-1.0). See [LICENSE](LICENSE) for details.

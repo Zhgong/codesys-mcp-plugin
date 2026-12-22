@@ -130,6 +130,7 @@ namespace CodesysMcpTests
                 typeof(V150FeaturesTests),
                 typeof(IdeVersionMatrixTests),
                 typeof(AgentFeedbackTests),
+                typeof(UpdateCheckTests),
                 typeof(PouOrganizationTests),
                 typeof(InstanceRegistryTests),
                 typeof(VisuHelperTests)

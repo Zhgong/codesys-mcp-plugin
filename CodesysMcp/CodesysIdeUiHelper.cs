@@ -484,11 +484,17 @@ namespace CodesysMcp
             string lastCommitLine = !string.IsNullOrEmpty(SourceMirrorHelper.LastCommitHash)
                 ? $"Last Commit: {SourceMirrorHelper.LastCommitHash} ({SourceMirrorHelper.LastCommitTimeUtc.ToLocalTime():HH:mm:ss})\n"
                 : string.Empty;
-            return $"CODESYS MCP Server v{GetServerVersion()}\n" +
+            string curVer = GetServerVersion();
+            var upd = UpdateCheckHelper.GetCachedStatus(curVer);
+            string updateLine = (upd != null && upd.updateAvailable && !string.IsNullOrEmpty(upd.latestVersion))
+                ? $"Update available: v{curVer} -> v{upd.latestVersion}\n"
+                : string.Empty;
+            return $"CODESYS MCP Server v{curVer}\n" +
                    $"Status: {_currentStatus}\n" +
                    $"Pipe: \\\\.\\pipe\\{_currentPipeName}\n" +
                    $"Mirror Sync: {mirrorStatus}\n" +
                    lastCommitLine +
+                   updateLine +
                    $"Total Requests: {_requestCounter}\n" +
                    $"Active Tool: {_activeTool ?? "None"}\n" +
                    (!string.IsNullOrEmpty(_lastError) ? $"Last Error: {_lastError}\n" : "State: Healthy\n") +
@@ -931,12 +937,19 @@ namespace CodesysMcp
             {
             }
 
+            string curVer = GetServerVersion();
+            var upd = UpdateCheckHelper.GetCachedStatus(curVer);
+            string updateDiagLine = (upd != null && upd.updateAvailable && !string.IsNullOrEmpty(upd.latestVersion))
+                ? $"Update Available    : v{curVer} -> v{upd.latestVersion} ({upd.releaseUrl})\r\n"
+                : string.Empty;
+
             return $"==================================================\r\n" +
-                   $" CODESYS MCP Native Server v{GetServerVersion()}\r\n" +
+                   $" CODESYS MCP Native Server v{curVer}\r\n" +
                    $"==================================================\r\n\r\n" +
                    $"Server Status       : {_currentStatus}\r\n" +
                    $"Named Pipe          : \\\\.\\pipe\\{_currentPipeName}\r\n" +
                    $"Registered Tools    : {toolCount} MCP Tools Available\r\n" +
+                   updateDiagLine +
                    $"Total Requests      : {_requestCounter}\r\n" +
                    $"Active Tool         : {_activeTool ?? "None (Idle)"}\r\n" +
                    $"Last Error          : {_lastError ?? "None"}\r\n\r\n" +

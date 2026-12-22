@@ -52,6 +52,10 @@ namespace CodesysMcp
         public int? lastCompileErrors { get; set; }
         public int? lastCompileWarnings { get; set; }
         public string activePipeName { get; set; }
+        public bool updateAvailable { get; set; }
+        public string latestVersion { get; set; }
+        public string releaseUrl { get; set; }
+        public List<string> hints { get; set; } = new List<string>();
     }
 
     public class TreeNodeResult
@@ -298,6 +302,12 @@ namespace CodesysMcp
                 catch { }
 
                 string pipeName = ServerBootstrap.ActivePipeName ?? McpServer.DefaultPipeName;
+                var upd = UpdateCheckHelper.GetCachedStatus(env.mcpServerVersion);
+                var infoHints = new List<string>();
+                if (upd != null && upd.updateAvailable && !string.IsNullOrEmpty(upd.latestVersion))
+                {
+                    infoHints.Add($"A newer codesys-mcp-plugin release (v{upd.latestVersion}) is available (current: v{env.mcpServerVersion}). Download: {upd.releaseUrl}");
+                }
                 var proj = CodesysContext.PrimaryProject;
                 if (proj == null)
                 {
@@ -314,7 +324,11 @@ namespace CodesysMcp
                         plcIsException = plcIsException,
                         lastCompileErrors = _lastCompileErrors,
                         lastCompileWarnings = _lastCompileWarnings,
-                        activePipeName = pipeName
+                        activePipeName = pipeName,
+                        updateAvailable = upd != null && upd.updateAvailable,
+                        latestVersion = upd?.latestVersion,
+                        releaseUrl = upd?.releaseUrl,
+                        hints = infoHints
                     };
                 }
 
@@ -352,7 +366,11 @@ namespace CodesysMcp
                     plcIsException = plcIsException,
                     lastCompileErrors = _lastCompileErrors,
                     lastCompileWarnings = _lastCompileWarnings,
-                    activePipeName = pipeName
+                    activePipeName = pipeName,
+                    updateAvailable = upd != null && upd.updateAvailable,
+                    latestVersion = upd?.latestVersion,
+                    releaseUrl = upd?.releaseUrl,
+                    hints = infoHints
                 };
             });
         }

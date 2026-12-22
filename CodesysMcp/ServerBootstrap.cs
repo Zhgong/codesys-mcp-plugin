@@ -275,6 +275,20 @@ namespace CodesysMcp
                     CodesysOperations.EnsureDefaultMirrorForOpenProject();
                 }
                 catch { }
+
+                try
+                {
+                    UpdateCheckHelper.StartBackgroundCheckAsync(
+                        CodesysIdeUiHelper.GetServerVersion(),
+                        state =>
+                        {
+                            if (state != null && state.updateAvailable)
+                            {
+                                CodesysIdeUiHelper.RefreshMirrorIndicator();
+                            }
+                        });
+                }
+                catch { }
             }
             catch (Exception ex)
             {
