@@ -763,6 +763,48 @@ namespace CodesysMcp
                     }
                     return CodesysOperations.CreateVisualization(cvName, cvWidth, cvHeight, cvControls, cvParent, cvOverwrite);
 
+                case "edit_visualization":
+                    string edvName = args.ContainsKey("visu_name") ? args["visu_name"]?.ToString() : null;
+                    var edvOps = new List<VisuElementPatch>();
+                    if (args.ContainsKey("operations") && args["operations"] is System.Collections.IEnumerable edvEnum)
+                    {
+                        foreach (var item in edvEnum)
+                        {
+                            if (item is Dictionary<string, object> od)
+                            {
+                                Dictionary<string, object> opProps = null;
+                                if (od.ContainsKey("properties") && od["properties"] is Dictionary<string, object> opd)
+                                {
+                                    opProps = opd;
+                                }
+                                edvOps.Add(new VisuElementPatch
+                                {
+                                    op = od.ContainsKey("op") && od["op"] != null ? od["op"].ToString() : string.Empty,
+                                    id = (od.ContainsKey("id") && od["id"] != null) ? (int?)Convert.ToInt32(od["id"]) : null,
+                                    name = (od.ContainsKey("name") && od["name"] != null) ? od["name"].ToString() : null,
+                                    index = (od.ContainsKey("index") && od["index"] != null) ? (int?)Convert.ToInt32(od["index"]) : null,
+                                    type = (od.ContainsKey("type") && od["type"] != null) ? od["type"].ToString() : null,
+                                    text = (od.ContainsKey("text") && od["text"] != null) ? od["text"].ToString() : null,
+                                    variable = (od.ContainsKey("variable") && od["variable"] != null) ? od["variable"].ToString() : null,
+                                    action = (od.ContainsKey("action") && od["action"] != null) ? od["action"].ToString() : null,
+                                    stCode = (od.ContainsKey("st_code") && od["st_code"] != null) ? od["st_code"].ToString() : null,
+                                    toggleColorVariable = (od.ContainsKey("toggle_color_variable") && od["toggle_color_variable"] != null) ? od["toggle_color_variable"].ToString() : null,
+                                    fillColor = (od.ContainsKey("fill_color") && od["fill_color"] != null) ? od["fill_color"].ToString() : null,
+                                    frameColor = (od.ContainsKey("frame_color") && od["frame_color"] != null) ? od["frame_color"].ToString() : null,
+                                    alarmFillColor = (od.ContainsKey("alarm_fill_color") && od["alarm_fill_color"] != null) ? od["alarm_fill_color"].ToString() : null,
+                                    alarmFrameColor = (od.ContainsKey("alarm_frame_color") && od["alarm_frame_color"] != null) ? od["alarm_frame_color"].ToString() : null,
+                                    properties = opProps,
+                                    x = (od.ContainsKey("x") && od["x"] != null) ? (int?)Convert.ToInt32(od["x"]) : null,
+                                    y = (od.ContainsKey("y") && od["y"] != null) ? (int?)Convert.ToInt32(od["y"]) : null,
+                                    width = (od.ContainsKey("width") && od["width"] != null) ? (int?)Convert.ToInt32(od["width"]) : null,
+                                    height = (od.ContainsKey("height") && od["height"] != null) ? (int?)Convert.ToInt32(od["height"]) : null,
+                                    fontSize = (od.ContainsKey("font_size") && od["font_size"] != null) ? (int?)Convert.ToInt32(od["font_size"]) : null
+                                });
+                            }
+                        }
+                    }
+                    return CodesysOperations.EditVisualization(edvName, edvOps);
+
                 case "capture_ide_screenshot":
                     string capPath = args.ContainsKey("output_path") ? args["output_path"]?.ToString() : null;
                     int capMaxW = args.ContainsKey("max_width") && args["max_width"] != null ? Convert.ToInt32(args["max_width"]) : 0;

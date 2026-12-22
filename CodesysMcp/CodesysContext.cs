@@ -20,6 +20,7 @@ namespace CodesysMcp
         public static object RawSystem => _rawSystem;
         private static object _rawSystem;
         private static Thread _primaryThread;
+        private static volatile int _primaryWin32ThreadId;
         private static SynchronizationContext _syncContext;
 
         public static bool HasSystem => _rawSystem != null;
@@ -145,6 +146,7 @@ namespace CodesysMcp
             if (mainCtrl != null && !mainCtrl.InvokeRequired)
             {
                 _primaryThread = Thread.CurrentThread;
+                _primaryWin32ThreadId = DeviceLogonWatchdog.GetCurrentThreadId();
                 return func();
             }
 
@@ -153,6 +155,7 @@ namespace CodesysMcp
                 if (SystemInstances.FrameForm != null && !SystemInstances.FrameForm.InvokeRequired)
                 {
                     _primaryThread = Thread.CurrentThread;
+                    _primaryWin32ThreadId = DeviceLogonWatchdog.GetCurrentThreadId();
                     return func();
                 }
             }
@@ -165,6 +168,7 @@ namespace CodesysMcp
                 Action wrapper = () =>
                 {
                     _primaryThread = Thread.CurrentThread;
+                    _primaryWin32ThreadId = DeviceLogonWatchdog.GetCurrentThreadId();
                     try
                     {
                         result = func();
@@ -291,14 +295,28 @@ namespace CodesysMcp
 
                     if (!done.WaitOne(0))
                     {
-                        throw new TimeoutException($"Primary thread dispatch timed out after {timeoutMs}ms (UI Present: {System?.ui_present}, Pending Queue: {QueueCount}).");
+                        string dialogSuffix = string.Empty;
+                        var blockingDialogs = DeviceLogonWatchdog.InspectVisibleDialogs(_primaryWin32ThreadId);
+                        if (blockingDialogs.Count > 0)
+                        {
+                            dialogSuffix = " Blocked by modal dialog(s): " + string.Join("; ", blockingDialogs);
+                            WriteToSessionLog($"[TIMEOUT_DIALOG] Primary thread dispatch timed out after {timeoutMs}ms.{dialogSuffix}");
+                        }
+                        throw new TimeoutException($"Primary thread dispatch timed out after {timeoutMs}ms (UI Present: {System?.ui_present}, Pending Queue: {QueueCount}).{dialogSuffix}");
                     }
                 }
                 else
                 {
                     if (!done.WaitOne(timeoutMs))
                     {
-                        throw new TimeoutException($"Primary UI thread Invoke timed out after {timeoutMs}ms.");
+                        string dialogSuffix = string.Empty;
+                        var blockingDialogs = DeviceLogonWatchdog.InspectVisibleDialogs(_primaryWin32ThreadId);
+                        if (blockingDialogs.Count > 0)
+                        {
+                            dialogSuffix = " Blocked by modal dialog(s): " + string.Join("; ", blockingDialogs);
+                            WriteToSessionLog($"[TIMEOUT_DIALOG] Primary UI thread Invoke timed out after {timeoutMs}ms.{dialogSuffix}");
+                        }
+                        throw new TimeoutException($"Primary UI thread Invoke timed out after {timeoutMs}ms.{dialogSuffix}");
                     }
                 }
             }

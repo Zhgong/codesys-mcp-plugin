@@ -30,7 +30,7 @@ namespace CodesysMcpTests
 
             var tools = result["tools"] as ArrayList;
             Assert.IsNotNull(tools, "tools array should not be null");
-            Assert.AreEqual(59, tools.Count, "Expected exactly 59 registered tools");
+            Assert.AreEqual(60, tools.Count, "Expected exactly 60 registered tools");
 
             var expectedTools = new HashSet<string>
             {
@@ -92,6 +92,7 @@ namespace CodesysMcpTests
                 "inspect_visu_bindings",
                 "import_visu_xml",
                 "create_visualization",
+                "edit_visualization",
                 "reload_plugin"
             };
 

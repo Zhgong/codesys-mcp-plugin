@@ -372,6 +372,19 @@ namespace CodesysMcp
             return FindObjectByName("Device");
         }
 
+        public static bool IsSameDeviceIdentification(
+            int currentType,
+            string currentId,
+            string currentVersion,
+            int targetType,
+            string targetId,
+            string targetVersion)
+        {
+            return currentType == targetType
+                && string.Equals((currentId ?? string.Empty).Trim(), (targetId ?? string.Empty).Trim(), StringComparison.OrdinalIgnoreCase)
+                && string.Equals((currentVersion ?? string.Empty).Trim(), (targetVersion ?? string.Empty).Trim(), StringComparison.OrdinalIgnoreCase);
+        }
+
         public static CreateProjectResult CreateProject(
             string projectPath,
             string devicePreset = "control_win_x64",
@@ -418,58 +431,71 @@ namespace CodesysMcp
                 }
 
                 CodesysContext.LogToIde($"[CreateProject] Opening template ({templatePath ?? "Projects.create"}) -> {targetPath}");
-                if (templatePath != null)
-                {
-                    File.Copy(templatePath, targetPath, true);
-                    CodesysContext.Projects.open(targetPath);
-                }
-                else
-                {
-                    CodesysContext.Projects.create(targetPath, true);
-                }
-                CodesysContext.LogToIde("[CreateProject] Project opened.");
-
                 var target = ResolveDevicePreset(devicePreset, deviceType, deviceId, deviceVersion, env.ideVersion);
-                var devObj = FindRootDeviceObject();
-                if (devObj != null)
+                using (new DeviceLogonWatchdog(DeviceLogonWatchdog.GetCurrentThreadId(), null, null, confirmGenericPrompts: true))
                 {
-                    var devExt = devObj as IScriptDeviceObject ?? GetExtension<IScriptDeviceObject>(devObj);
-                    if (devExt == null)
-                        throw new InvalidOperationException("Found root PLC device node but it does not implement IScriptDeviceObject.");
-                    var devBase = (devObj as IExtendedObject<IScriptObject>)?.BaseObject ?? devObj as IScriptObject;
-                    string existingName = devBase != null ? devBase.get_name() : string.Empty;
-                    CodesysContext.LogToIde($"[CreateProject] Updating device '{existingName}' -> ({target.deviceType}, '{target.deviceId}', '{target.deviceVersion}')");
-                    devExt.update(target.deviceType, target.deviceId, target.deviceVersion, null);
-                    CodesysContext.LogToIde("[CreateProject] Device updated.");
-                    if (devBase != null && !string.Equals(existingName, "Device", StringComparison.OrdinalIgnoreCase))
+                    if (templatePath != null)
                     {
-                        try
-                        {
-                            devBase.rename("Device");
-                            CodesysContext.LogToIde($"[CreateProject] Renamed device '{existingName}' -> 'Device'.");
-                        }
-                        catch (Exception rex)
-                        {
-                            CodesysContext.LogToIde($"[CreateProject] Device rename skipped: {rex.Message}");
-                        }
+                        File.Copy(templatePath, targetPath, true);
+                        CodesysContext.Projects.open(targetPath);
                     }
-                }
-                else
-                {
-                    var projDevExt = GetExtension<IScriptProjectDeviceExtension>(CodesysContext.PrimaryProjectExtended);
-                    if (projDevExt != null)
+                    else
                     {
-                        CodesysContext.LogToIde($"[CreateProject] No root device found; adding 'Device' ({target.deviceType}, '{target.deviceId}', '{target.deviceVersion}')");
-                        projDevExt.add("Device", target.deviceType, target.deviceId, target.deviceVersion, null);
+                        CodesysContext.Projects.create(targetPath, true);
                     }
-                }
+                    CodesysContext.LogToIde("[CreateProject] Project opened.");
 
-                var proj = CodesysContext.PrimaryProject;
-                if (proj != null)
-                {
-                    CodesysContext.LogToIde("[CreateProject] Saving project...");
-                    proj.save();
-                    CodesysContext.LogToIde("[CreateProject] Project saved.");
+                    var devObj = FindRootDeviceObject();
+                    if (devObj != null)
+                    {
+                        var devExt = devObj as IScriptDeviceObject ?? GetExtension<IScriptDeviceObject>(devObj);
+                        if (devExt == null)
+                            throw new InvalidOperationException("Found root PLC device node but it does not implement IScriptDeviceObject.");
+                        var devBase = (devObj as IExtendedObject<IScriptObject>)?.BaseObject ?? devObj as IScriptObject;
+                        string existingName = devBase != null ? devBase.get_name() : string.Empty;
+                        var currentId = devExt.get_device_identification();
+                        if (currentId != null && IsSameDeviceIdentification(
+                                currentId.type, currentId.id, currentId.version,
+                                target.deviceType, target.deviceId, target.deviceVersion))
+                        {
+                            CodesysContext.LogToIde($"[CreateProject] Device '{existingName}' already matches target ({target.deviceType}, '{target.deviceId}', '{target.deviceVersion}'); skipping redundant update.");
+                        }
+                        else
+                        {
+                            CodesysContext.LogToIde($"[CreateProject] Updating device '{existingName}' -> ({target.deviceType}, '{target.deviceId}', '{target.deviceVersion}')");
+                            devExt.update(target.deviceType, target.deviceId, target.deviceVersion, null);
+                            CodesysContext.LogToIde("[CreateProject] Device updated.");
+                        }
+                        if (devBase != null && !string.Equals(existingName, "Device", StringComparison.OrdinalIgnoreCase))
+                        {
+                            try
+                            {
+                                devBase.rename("Device");
+                                CodesysContext.LogToIde($"[CreateProject] Renamed device '{existingName}' -> 'Device'.");
+                            }
+                            catch (Exception rex)
+                            {
+                                CodesysContext.LogToIde($"[CreateProject] Device rename skipped: {rex.Message}");
+                            }
+                        }
+                    }
+                    else
+                    {
+                        var projDevExt = GetExtension<IScriptProjectDeviceExtension>(CodesysContext.PrimaryProjectExtended);
+                        if (projDevExt != null)
+                        {
+                            CodesysContext.LogToIde($"[CreateProject] No root device found; adding 'Device' ({target.deviceType}, '{target.deviceId}', '{target.deviceVersion}')");
+                            projDevExt.add("Device", target.deviceType, target.deviceId, target.deviceVersion, null);
+                        }
+                    }
+
+                    var proj = CodesysContext.PrimaryProject;
+                    if (proj != null)
+                    {
+                        CodesysContext.LogToIde("[CreateProject] Saving project...");
+                        proj.save();
+                        CodesysContext.LogToIde("[CreateProject] Project saved.");
+                    }
                 }
 
                 _snapshots.Clear();
@@ -522,7 +548,15 @@ namespace CodesysMcp
                 if (CodesysContext.Projects == null)
                     throw new InvalidOperationException("CodesysContext.Projects is not initialized.");
 
-                CodesysContext.Projects.open(projectPath);
+                using (new DeviceLogonWatchdog(
+                    DeviceLogonWatchdog.GetCurrentThreadId(),
+                    null,
+                    null,
+                    confirmGenericPrompts: true,
+                    confirmTextFilter: DeviceLogonWatchdog.IsSafeOpenProjectPromptText))
+                {
+                    CodesysContext.Projects.open(projectPath);
+                }
                 _snapshots.Clear();
                 _projectBaselines.Clear();
                 CodesysOnlineHelper.ClearDutMembersCache();

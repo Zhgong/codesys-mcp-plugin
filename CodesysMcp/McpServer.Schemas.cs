@@ -935,6 +935,53 @@ new
                 },
                 new
                 {
+                    name = "edit_visualization",
+                    description = "Incrementally inspect or edit an existing native CODESYS Visualization without rebuilding the page. Omit 'operations' for a read-only element inventory (id, name, type, position, text). Pass 'operations' to add, update, or delete individual controls while preserving all untouched elements and manual layout. Supports replacing input actions cleanly via InputConfigurationImpl.SetInputActions.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            visu_name = new { type = "string", description = "Name of the existing Visualization object to inspect or edit" },
+                            operations = new
+                            {
+                                type = "array",
+                                description = "Ordered list of incremental element operations (omit or pass [] for read-only inventory)",
+                                items = new
+                                {
+                                    type = "object",
+                                    properties = new
+                                    {
+                                        op = new { type = "string", description = "Operation: 'add', 'update', or 'delete'" },
+                                        id = new { type = "integer", description = "Target element id (for update/delete; most reliable selector)" },
+                                        name = new { type = "string", description = "Target element instance name (e.g. 'McpElem_3' or 'GenElemInst_1')" },
+                                        index = new { type = "integer", description = "Target 0-based element index (fallback selector)" },
+                                        type = new { type = "string", description = "Control type (for 'add')" },
+                                        text = new { type = "string", description = "Text or format string" },
+                                        variable = new { type = "string", description = "Bound IEC variable expression" },
+                                        action = new { type = "string", description = "Input action: 'toggle', 'tap', 'st_code', 'write_variable', or 'none' (clears existing actions on update)" },
+                                        st_code = new { type = "string", description = "ST code snippet for action='st_code' (replaces existing actions on update)" },
+                                        toggle_color_variable = new { type = "string", description = "IEC BOOL expression bound to 'Color variables.Toggle color'" },
+                                        fill_color = new { type = "string", description = "Normal fill color ('rgb(r,g,b)', '#RRGGBB', '16#AARRGGBB', or PLC DWORD)" },
+                                        frame_color = new { type = "string", description = "Normal frame color" },
+                                        alarm_fill_color = new { type = "string", description = "Alarm/active fill color" },
+                                        alarm_frame_color = new { type = "string", description = "Alarm/active frame color" },
+                                        properties = new { type = "object", description = "Optional native set_property(path, value) overrides" },
+                                        x = new { type = "integer", description = "Left position in px" },
+                                        y = new { type = "integer", description = "Top position in px" },
+                                        width = new { type = "integer", description = "Control width in px" },
+                                        height = new { type = "integer", description = "Control height in px" },
+                                        font_size = new { type = "integer", description = "Font size" }
+                                    },
+                                    required = new[] { "op" }
+                                }
+                            }
+                        },
+                        required = new[] { "visu_name" }
+                    }
+                },
+                new
+                {
                     name = "reload_plugin",
                     description = "Hot-reload CodesysMcp.dll in-process via Assembly.Load(byte[]) without restarting CODESYS IDE. Gracefully stops the current pipe server, loads the newly built DLL, and restarts on the same pipe.",
                     inputSchema = new

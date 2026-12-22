@@ -13,6 +13,7 @@ namespace CodesysMcp
         private readonly string _username;
         private readonly string _password;
         private readonly bool _confirmGenericPrompts;
+        private readonly Func<string, bool> _confirmTextFilter;
         private readonly Thread _watchThread;
         private volatile bool _stopRequested;
         private bool _dialogHandled;
@@ -58,12 +59,13 @@ namespace CodesysMcp
         private const int IDCANCEL = 2;
         private const int IDYES = 6;
 
-        public DeviceLogonWatchdog(int targetThreadId, string username, string password, bool confirmGenericPrompts = false)
+        public DeviceLogonWatchdog(int targetThreadId, string username, string password, bool confirmGenericPrompts = false, Func<string, bool> confirmTextFilter = null)
         {
             _targetThreadId = targetThreadId;
             _username = username ?? "admin";
             _password = password ?? string.Empty;
             _confirmGenericPrompts = confirmGenericPrompts;
+            _confirmTextFilter = confirmTextFilter;
 
             _watchThread = new Thread(WatchLoop)
             {
@@ -85,6 +87,102 @@ namespace CodesysMcp
         {
             return string.Equals(className, "#32770", StringComparison.OrdinalIgnoreCase) &&
                    string.Equals((title ?? string.Empty).Trim(), "CODESYS", StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static bool IsSafeOpenProjectPromptText(string dialogText)
+        {
+            if (string.IsNullOrWhiteSpace(dialogText)) return false;
+            return dialogText.IndexOf("upgrade the storage format", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   dialogText.IndexOf("update the storage format", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   dialogText.IndexOf("Speicherformat", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        public static string FormatModalDialogSummary(string className, string title, IEnumerable<string> staticTexts, IEnumerable<string> buttonCaptions)
+        {
+            var normalizedTexts = new List<string>();
+            if (staticTexts != null)
+            {
+                foreach (var t in staticTexts)
+                {
+                    if (string.IsNullOrWhiteSpace(t)) continue;
+                    string clean = t.Replace("\r", " ").Replace("\n", " ").Trim();
+                    while (clean.Contains("  ")) clean = clean.Replace("  ", " ");
+                    if (!string.IsNullOrEmpty(clean)) normalizedTexts.Add(clean);
+                }
+            }
+
+            string summaryText = string.Join(" | ", normalizedTexts);
+            if (summaryText.Length > 300)
+            {
+                summaryText = summaryText.Substring(0, 300) + "...";
+            }
+
+            var buttons = new List<string>();
+            if (buttonCaptions != null)
+            {
+                foreach (var b in buttonCaptions)
+                {
+                    if (!string.IsNullOrWhiteSpace(b)) buttons.Add(b.Trim());
+                }
+            }
+
+            return $"Dialog(class='{className ?? string.Empty}', title='{title ?? string.Empty}', text='{summaryText}', buttons=[{string.Join(", ", buttons)}])";
+        }
+
+        public static List<string> InspectVisibleDialogs(int win32ThreadId)
+        {
+            var results = new List<string>();
+            if (win32ThreadId == 0) return results;
+
+            try
+            {
+                EnumThreadWindows(win32ThreadId, (hWnd, lParam) =>
+                {
+                    if (!IsWindowVisible(hWnd)) return true;
+
+                    var sbClass = new StringBuilder(64);
+                    GetClassName(hWnd, sbClass, 64);
+                    string cls = sbClass.ToString();
+
+                    var sbTitle = new StringBuilder(256);
+                    GetWindowText(hWnd, sbTitle, 256);
+                    string title = sbTitle.ToString();
+
+                    if (!string.Equals(cls, "#32770", StringComparison.OrdinalIgnoreCase) && !IsDeviceLogonTitle(title))
+                        return true;
+
+                    var staticTexts = new List<string>();
+                    var buttonCaptions = new List<string>();
+                    EnumChildWindows(hWnd, (ch, lp) =>
+                    {
+                        var cbClass = new StringBuilder(64);
+                        GetClassName(ch, cbClass, 64);
+                        string chCls = cbClass.ToString();
+
+                        var cbText = new StringBuilder(512);
+                        GetWindowText(ch, cbText, 512);
+                        string chText = (cbText.ToString() ?? string.Empty).Trim();
+
+                        if (string.Equals(chCls, "Static", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(chText))
+                        {
+                            staticTexts.Add(chText);
+                        }
+                        else if (string.Equals(chCls, "Button", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(chText))
+                        {
+                            buttonCaptions.Add(chText);
+                        }
+                        return true;
+                    }, IntPtr.Zero);
+
+                    results.Add(FormatModalDialogSummary(cls, title, staticTexts, buttonCaptions));
+                    return true;
+                }, IntPtr.Zero);
+            }
+            catch
+            {
+            }
+
+            return results;
         }
 
         public static bool IsConfirmButtonCaption(string caption)
@@ -157,7 +255,6 @@ namespace CodesysMcp
 
         private void HandleConfirmDialog(IntPtr hWnd, string title)
         {
-            _dialogHandled = true;
             try
             {
                 var staticTexts = new List<string>();
@@ -202,6 +299,15 @@ namespace CodesysMcp
                     staticSummary = staticSummary.Substring(0, 200) + "...";
                 }
 
+                if (_confirmTextFilter != null && !_confirmTextFilter(staticSummary))
+                {
+                    CodesysContext.WriteToSessionLog(
+                        $"[WATCHDOG] Skipping non-matching modal dialog '{title}' on UI Thread {_targetThreadId}. " +
+                        $"Static='{staticSummary}' Buttons=[{string.Join(", ", buttons)}]");
+                    return;
+                }
+
+                _dialogHandled = true;
                 CodesysContext.WriteToSessionLog(
                     $"[WATCHDOG] Auto-confirming CODESYS modal dialog '{title}' on UI Thread {_targetThreadId}. " +
                     $"Static='{staticSummary}' Buttons=[{string.Join(", ", buttons)}] Chosen={chosenDesc}");

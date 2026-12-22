@@ -107,8 +107,48 @@ namespace CodesysMcpTests
             Assert.IsFalse(DeviceLogonWatchdog.IsConfirmButtonCaption("No"));
             Assert.IsFalse(DeviceLogonWatchdog.IsConfirmButtonCaption("Cancel"));
             Assert.IsFalse(DeviceLogonWatchdog.IsConfirmButtonCaption("取消"));
-            Assert.IsFalse(DeviceLogonWatchdog.IsConfirmButtonCaption(""));
-            Assert.IsFalse(DeviceLogonWatchdog.IsConfirmButtonCaption(null));
+            Assert.IsFalse(CodesysMcp.DeviceLogonWatchdog.IsConfirmButtonCaption(""));
+            Assert.IsFalse(CodesysMcp.DeviceLogonWatchdog.IsConfirmButtonCaption(null));
+        }
+
+        [TestMethod]
+        public void TestIsSafeOpenProjectPromptText()
+        {
+            Assert.IsTrue(DeviceLogonWatchdog.IsSafeOpenProjectPromptText(
+                "Do you want to upgrade the storage format to 'CODESYS V3.5 SP22 Patch 2' for this project?"));
+            Assert.IsTrue(DeviceLogonWatchdog.IsSafeOpenProjectPromptText(
+                "Möchten Sie das Speicherformat aktualisieren?"));
+            Assert.IsTrue(DeviceLogonWatchdog.IsSafeOpenProjectPromptText(
+                "Please update the storage format for this project."));
+            Assert.IsFalse(DeviceLogonWatchdog.IsSafeOpenProjectPromptText(
+                "The project was created with a newer version of CODESYS."));
+            Assert.IsFalse(DeviceLogonWatchdog.IsSafeOpenProjectPromptText(""));
+            Assert.IsFalse(DeviceLogonWatchdog.IsSafeOpenProjectPromptText(null));
+        }
+
+        [TestMethod]
+        public void TestFormatModalDialogSummary()
+        {
+            string longText = new string('A', 350);
+            string summary = DeviceLogonWatchdog.FormatModalDialogSummary(
+                "#32770",
+                "CODESYS",
+                new[] { "Line 1\r\n  Line 2", "", longText },
+                new[] { "是(&Y)", "否(&N)", "取消" });
+
+            Assert.IsTrue(summary.Contains("class='#32770'"));
+            Assert.IsTrue(summary.Contains("title='CODESYS'"));
+            Assert.IsTrue(summary.Contains("Line 1 Line 2"));
+            Assert.IsTrue(summary.Contains("..."));
+            Assert.IsTrue(summary.Contains("buttons=[是(&Y), 否(&N), 取消]"));
+        }
+
+        [TestMethod]
+        public void TestInspectVisibleDialogsSafeOnZeroThreadId()
+        {
+            var dialogs = DeviceLogonWatchdog.InspectVisibleDialogs(0);
+            Assert.IsNotNull(dialogs);
+            Assert.AreEqual(0, dialogs.Count);
         }
     }
 }

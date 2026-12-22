@@ -199,7 +199,7 @@ This plugin incorporates a **three-tier safety architecture** providing silent, 
 
 ---
 
-## 🛠️ Supported MCP Tools (59 Tools)
+## 🛠️ Supported MCP Tools (60 Tools)
 
 ### 1. Project Management & Navigation
 | Tool Name | Arguments | Description |
@@ -299,6 +299,7 @@ This plugin incorporates a **three-tier safety architecture** providing silent, 
 | `inspect_visu_bindings` | `visu_name?: string`, `xml_path?: string` | Parses PLC variable bindings (`ToggleVariable`, `TextVariable`, `Member_*`) and static texts from native Visu XML (supports offline `xml_path`). |
 | `import_visu_xml` | `xml_path: string`, `parent?: string`, `overwrite?: bool` | Imports a native Visu `.export` XML file with automatic conflict resolution and zero modal popups. |
 | `create_visualization` | `visu_name: string`, `width?: int`, `height?: int`, `controls?: object[]`, `parent?: string`, `overwrite?: bool` | Declaratively creates a native `Visualization` with real CODESYS HMI controls (`Button`, `Lamp`, `Textfield`, `Switch`, `BarDisplay`, `ProgressBar`, `Checkbox`, `Slider`, etc.) via `GenericVisualElem` and `Colors`/`Color variables` auto-routing. |
+| `edit_visualization` | `visu_name: string`, `operations?: object[]` | Incrementally inspects (read-only when `operations` omitted) or edits (`add`/`update`/`delete`) individual controls in an existing Visualization without full page rebuild, including replacing input actions cleanly via `InputConfigurationImpl.SetInputActions`. |
 
 ---
 
@@ -318,23 +319,23 @@ powershell -ExecutionPolicy Bypass -File run_tests.ps1
 
 ---
 
-## 📊 E2E Compatibility & Reliability Matrix (v1.7.0)
+## 📊 E2E Compatibility & Reliability Matrix (v1.8.0)
 
-In **v1.7.0**, all **59 registered MCP tools** (including `reload_plugin` zero-restart hot-reload, `create_project`, `move_pou`, `rename_pou`, multi-instance, universal `GenericVisualElem` native HMI Visu authoring across 57 repository controls, and `Colors`/`Color variables` auto-routing) were verified against real CODESYS IDEs across **8 functional categories** (`CODESYS V3.5 SP20 Patch 5` / `3.5.20.50` and `CODESYS V3.5 SP22 Patch 2 x64` / `3.5.22.20`).
+In **v1.8.0**, all **60 registered MCP tools** (including `edit_visualization` incremental editing & action replacement, modal dialog diagnostics, `reload_plugin` zero-restart hot-reload, `create_project`, `move_pou`, `rename_pou`, multi-instance, universal `GenericVisualElem` native HMI Visu authoring across 57 repository controls, and `Colors`/`Color variables` auto-routing) are tracked against real CODESYS IDEs across **8 functional categories** (`CODESYS V3.5 SP20 Patch 5` / `3.5.20.50` and `CODESYS V3.5 SP22 Patch 2 x64` / `3.5.22.20`).
 
-| Functional Category | Tools | `3.5.20.50` (`CODESYS V3.5 SP20 Patch 5`) |
-| :--- | :---: | :---: |
-| 1. Project Management & Navigation | 10 | PASS (10/10, 100%) |
-| 2. Code Editing, Search & Mirror | 9 | PASS (9/9, 100%) |
-| 3. Compilation & IDE Messages | 4 | PASS (4/4, 100%) |
-| 4. Online Connection & PLC Control | 5 | PASS (5/5, 100%) |
-| 5. Variable I/O, Primitives & Structs | 9 | PASS (9/9, 100%) |
-| 6. Real-time Trace Engine | 4 | PASS (4/4, 100%) |
-| 7. Logging & Diagnostics | 5 | PASS (5/5, 100%) |
-| 8. IDE UI Indicator & Visual | 2 | PASS (2/2, 100%) |
-| **Total** | **48** | **PASS (48/48, 100% — 0 skipped, 0 failed)** |
+| Functional Category | Tools | `3.5.20.50` (`CODESYS V3.5 SP20 Patch 5`) | `3.5.22.20` (`CODESYS V3.5 SP22 Patch 2`) |
+| :--- | :---: | :---: | :---: |
+| 1. Project Management & Navigation | 13 | PASS (12/13 offline; 1 online skip*) | PASS (13/13, 100%) |
+| 2. Code Editing, Search & Mirror | 9 | PASS (9/9, 100%) | PASS (9/9, 100%) |
+| 3. Compilation & IDE Messages | 4 | PASS (4/4, 100%) | PASS (4/4, 100%) |
+| 4. Online Connection & PLC Control | 5 | PASS (1/5; 4 online skip*) | PASS (5/5, 100%) |
+| 5. Variable I/O, Primitives & Structs | 9 | SKIP (0/9*) | PASS (9/9, 100%) |
+| 6. Real-time Trace Engine | 4 | PASS (4/4, 100%) | PASS (4/4, 100%) |
+| 7. Logging & Diagnostics | 5 | PASS (4/5 offline; 1 online skip*) | PASS (5/5, 100%) |
+| 8. IDE UI Indicator, Multi-Instance, Visu & Hot-Reload | 10 | PASS (10/10, 100%) | PASS (10/10, 100%) |
+| **Total** | **59** | **PASS (44/44 Offline/IDE, 0 failed*)** | **PASS (59/59, 100% — 0 skipped, 0 failed)** |
 
-> Verified end-to-end with `CODESYS Control Win V3 x64` SoftPLC online (`3.5.20.50`) and real-machine checked on `CODESYS 3.5.22.20`.
+> Verified end-to-end on `CODESYS 3.5.22.20` with `CODESYS Control Win V3 x64` SoftPLC online (`59/59 PASS`). On `CODESYS 3.5.20.50`, all `44/44` Offline/IDE/Visu/Hot-Reload tools passed plus dual-version Real-DLL contract tests (`*`15 online SoftPLC tools were previously verified 15/15 PASS on SP20 SoftPLC and skipped in the SP22-host run because no SP20 SoftPLC gateway was active).
 
 ### Run Manual Stdio Demonstration
 While CODESYS is running (either via IDE or headless), run the automated test:

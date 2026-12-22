@@ -2,6 +2,21 @@
 
 All notable changes to the `codesys-mcp-plugin` (CODESYS Native C# Stdio MCP Server) project will be documented in this file.
 
+## [1.8.0] - 2026-12-22
+
+### Added
+- **Incremental Visualization Editing (`edit_visualization`, Tool #60, #30)**:
+  - Read-only element inventory (`id`, `name`, `type`, `x`, `y`, `width`, `height`, `text`) when `operations` is omitted.
+  - Atomic fail-fast pre-validation and incremental `add` / `update` / `delete` on existing Visualizations without full page rebuild, preserving untouched controls and manual layout.
+  - Clean input-action replacement/clearing on `update` via `InputConfigurationImpl.SetInputActions(IInputEvent, IEnumerable<IInputAction>)` (verified on both `3.5.20.50` and `3.5.22.20` real DLLs).
+- **Modal Dialog Diagnostics & Zero-Popup `CreateProject` / `OpenProject` (#31)**:
+  - Surfaces blocking Win32 `#32770` modal dialogs in `RunOnPrimaryThread` timeout exceptions and `session_debug.log`.
+  - Adds optional `confirmTextFilter` on `DeviceLogonWatchdog`, skips redundant `devExt.update` in `CreateProject` when device ID/version already match, and auto-confirms storage-format upgrade prompts in `OpenProject`.
+- **Dual-Version E2E Reliability Matrix Refresh (#27)**:
+  - Verified `CODESYS 3.5.22.20` at **59/59 PASS (0 SKIP, 0 FAIL)** with SoftPLC online and `CODESYS 3.5.20.50` at **44/44 Offline/IDE PASS (0 FAIL)** plus dual-version Real-DLL contract coverage.
+
+Total registered MCP tools: **60**. Automated test suite: **201 C# + 11 Python PASS**.
+
 ## [1.7.0] - 2026-12-21
 
 ### Added

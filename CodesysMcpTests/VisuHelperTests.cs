@@ -429,9 +429,21 @@ namespace CodesysMcpTests
 
                     var elemListType = sdvAsm.GetType("_3S.CoDeSys.ScriptDriverVisualization.VisualObject.IScriptVisualElementList", true);
                     Assert.IsNotNull(elemListType.GetMethod("add_element", new[] { enumType }));
+                    Assert.IsNotNull(elemListType.GetMethod("remove_id", new[] { typeof(int) }));
+
+                    var elemListImpl = sdvAsm.GetType("_3S.CoDeSys.ScriptDriverVisualization.VisualObject.ScriptVisualElementList", true);
+                    Assert.IsNotNull(elemListImpl.GetMethod("__len__", Type.EmptyTypes));
+                    Assert.IsNotNull(elemListImpl.GetMethod("get_Item", new[] { typeof(int) }));
 
                     var elemType = sdvAsm.GetType("_3S.CoDeSys.ScriptDriverVisualization.VisualObject.IScriptVisualElement", true);
+                    Assert.IsNotNull(elemType.GetMethod("get_id", Type.EmptyTypes));
+                    Assert.IsNotNull(elemType.GetMethod("get_property", new[] { typeof(string) }));
                     Assert.IsNotNull(elemType.GetMethod("set_property", new[] { typeof(string), typeof(object) }));
+                    Assert.IsNotNull(elemType.GetMethod("get_ReadOnlyElement", Type.EmptyTypes));
+
+                    var icImpl = veAsm.GetType("_3S.CoDeSys.VisualElem.InputConfigurationImpl", true);
+                    Assert.IsTrue(Array.Exists(icImpl.GetMethods(), m => m.Name == "SetInputActions" && m.GetParameters().Length == 2),
+                        $"Missing InputConfigurationImpl.SetInputActions in {root}");
 
                     var factoryType = sdvAsm.GetType("_3S.CoDeSys.ScriptDriverVisualization.VisualObject.ScriptInputActionFactory", true);
                     Assert.IsNotNull(factoryType.GetMethod("create_execute_st_code", new[] { typeof(string) }));
@@ -506,6 +518,89 @@ namespace CodesysMcpTests
             Assert.IsFalse(CodesysOperations.TryParseStaticVisuColor("PLC_PRG.dwRunColor", out c));
             Assert.IsFalse(CodesysOperations.TryParseStaticVisuColor("   ", out c));
             Assert.IsFalse(CodesysOperations.TryParseStaticVisuColor(null, out c));
+        }
+
+        [TestMethod]
+        public void TestIsSameDeviceIdentification()
+        {
+            Assert.IsTrue(CodesysOperations.IsSameDeviceIdentification(4096, "0000 0004", "3.5.22.20", 4096, "0000 0004", "3.5.22.20"));
+            Assert.IsTrue(CodesysOperations.IsSameDeviceIdentification(4096, " 0000 0004 ", "3.5.22.20", 4096, "0000 0004", " 3.5.22.20 "));
+            Assert.IsFalse(CodesysOperations.IsSameDeviceIdentification(4096, "0000 0002", "3.5.22.20", 4096, "0000 0004", "3.5.22.20"));
+            Assert.IsFalse(CodesysOperations.IsSameDeviceIdentification(4096, "0000 0004", "3.5.20.50", 4096, "0000 0004", "3.5.22.20"));
+            Assert.IsFalse(CodesysOperations.IsSameDeviceIdentification(4095, "0000 0004", "3.5.22.20", 4096, "0000 0004", "3.5.22.20"));
+        }
+
+        [TestMethod]
+        public void TestNextMcpElemIndex()
+        {
+            Assert.AreEqual(1, CodesysOperations.NextMcpElemIndex(null));
+            Assert.AreEqual(1, CodesysOperations.NextMcpElemIndex(new string[0]));
+            Assert.AreEqual(1, CodesysOperations.NextMcpElemIndex(new[] { "GenElemInst_1", "GenElemInst_9" }));
+            Assert.AreEqual(13, CodesysOperations.NextMcpElemIndex(new[] { "McpElem_3", "mcpelem_12", "GenElemInst_50", "McpElem_bad" }));
+        }
+
+        [TestMethod]
+        public void TestResolveVisuElementSelector()
+        {
+            var list = new List<VisuElementInfo>
+            {
+                new VisuElementInfo { index = 0, id = 10, name = "McpElem_1", type = "Button", text = "Start" },
+                new VisuElementInfo { index = 1, id = 20, name = "McpElem_2", type = "Lamp", text = "Run" },
+                new VisuElementInfo { index = 2, id = 30, name = "DupName", type = "Label", text = "A" },
+                new VisuElementInfo { index = 3, id = 40, name = "DupName", type = "Label", text = "B" }
+            };
+
+            string err;
+            var hitId = CodesysOperations.ResolveVisuElementSelector(list, new VisuElementPatch { op = "update", id = 20 }, out err);
+            Assert.IsNotNull(hitId);
+            Assert.AreEqual("McpElem_2", hitId.name);
+
+            var hitName = CodesysOperations.ResolveVisuElementSelector(list, new VisuElementPatch { op = "update", name = "mcpelem_1" }, out err);
+            Assert.IsNotNull(hitName);
+            Assert.AreEqual(10, hitName.id);
+
+            var hitIdx = CodesysOperations.ResolveVisuElementSelector(list, new VisuElementPatch { op = "delete", index = 1 }, out err);
+            Assert.IsNotNull(hitIdx);
+            Assert.AreEqual(20, hitIdx.id);
+
+            var missId = CodesysOperations.ResolveVisuElementSelector(list, new VisuElementPatch { op = "update", id = 999 }, out err);
+            Assert.IsNull(missId);
+            Assert.IsTrue(err.Contains("999"));
+
+            var ambig = CodesysOperations.ResolveVisuElementSelector(list, new VisuElementPatch { op = "delete", name = "DupName" }, out err);
+            Assert.IsNull(ambig);
+            Assert.IsTrue(err.Contains("Ambiguous"));
+
+            var noSel = CodesysOperations.ResolveVisuElementSelector(list, new VisuElementPatch { op = "update" }, out err);
+            Assert.IsNull(noSel);
+            Assert.IsTrue(err.Contains("selector"));
+
+            var oob = CodesysOperations.ResolveVisuElementSelector(list, new VisuElementPatch { op = "delete", index = 9 }, out err);
+            Assert.IsNull(oob);
+            Assert.IsTrue(err.Contains("out of range"));
+        }
+
+        [TestMethod]
+        public void TestEditVisualizationValidation()
+        {
+            bool threwEmpty = false;
+            try { CodesysOperations.EditVisualization("  "); }
+            catch (ArgumentException) { threwEmpty = true; }
+            Assert.IsTrue(threwEmpty, "Empty visu_name should throw ArgumentException");
+
+            bool threwBadOp = false;
+            try { CodesysOperations.EditVisualization("Visu1", new List<VisuElementPatch> { new VisuElementPatch { op = "bogus" } }); }
+            catch (ArgumentException) { threwBadOp = true; }
+            Assert.IsTrue(threwBadOp, "Invalid op should throw ArgumentException");
+
+            bool threwNoSel = false;
+            try { CodesysOperations.EditVisualization("Visu1", new List<VisuElementPatch> { new VisuElementPatch { op = "delete" } }); }
+            catch (ArgumentException) { threwNoSel = true; }
+            Assert.IsTrue(threwNoSel, "delete without selector should throw ArgumentException");
+
+            var offlineRes = CodesysOperations.EditVisualization("Visu1");
+            Assert.IsFalse(offlineRes.success);
+            Assert.IsTrue(offlineRes.message.Contains("offline") || offlineRes.message.Contains("not available"));
         }
     }
 }
