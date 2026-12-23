@@ -9,6 +9,7 @@
 [CmdletBinding()]
 param (
     [string]$Branch = "",
+    [string]$TargetBranch = "master",
     [switch]$DryRun = $false,
     [switch]$SkipTests = $false,
     [switch]$IncludeTags = $false,
@@ -25,10 +26,15 @@ if (-not $Branch) {
     $Branch = (git -C $ScriptDir branch --show-current).Trim()
 }
 
+if (-not $TargetBranch) {
+    $TargetBranch = "master"
+}
+
 Write-Host "==========================================================" -ForegroundColor Cyan
 Write-Host " [PUBLIC RELEASE SYNC] CODESYS MCP Plugin Release Tool" -ForegroundColor Cyan
 Write-Host " Source Branch : $Branch" -ForegroundColor Gray
 Write-Host " Target Remote : public (https://github.com/Zhgong/codesys-mcp-plugin.git)" -ForegroundColor Gray
+Write-Host " Target Branch : $TargetBranch" -ForegroundColor Gray
 Write-Host " Filter Mode   : $(if ($FilterIgnored) { 'AUTO-STRIP (.publicignore)' } else { 'STRICT CHECK' })" -ForegroundColor Gray
 Write-Host " Squash Mode   : $(if ($Squash) { 'ENABLED (Single squashed release commit)' } else { 'DISABLED (Preserve commits)' })" -ForegroundColor Gray
 Write-Host " Mode          : $(if ($DryRun) { 'DRY RUN (Preview Only)' } else { 'LIVE SYNC' })" -ForegroundColor Gray
@@ -56,7 +62,13 @@ if ($FilterIgnored -or $Squash) {
     $hasPublicRef = (git -C $ScriptDir rev-parse --verify --quiet "public/$Branch")
 
     if ($Squash) {
-        $baseRef = if (git -C $ScriptDir rev-parse --verify --quiet "public/master") { "public/master" } else { "public/$Branch" }
+        $baseRef = if (git -C $ScriptDir rev-parse --verify --quiet "public/$TargetBranch") {
+            "public/$TargetBranch"
+        } elseif (git -C $ScriptDir rev-parse --verify --quiet "public/master") {
+            "public/master"
+        } else {
+            "public/$Branch"
+        }
         Write-Host "   - Squashing commits cleanly onto $baseRef base..." -ForegroundColor Cyan
         git -C $ScriptDir checkout -B $releaseBranch $baseRef 2>$null
         git -C $ScriptDir checkout $Branch -- . 2>$null
@@ -113,12 +125,12 @@ try {
     }
 
     # 4. Review outgoing commits
-    Write-Host "`n>>> Outgoing commits to be merged into public/${Branch}:" -ForegroundColor Cyan
-    $outgoing = git -C $ScriptDir log "public/${Branch}..$pushBranch" --oneline
+    Write-Host "`n>>> Outgoing commits to be merged into public/${TargetBranch}:" -ForegroundColor Cyan
+    $outgoing = git -C $ScriptDir log "public/${TargetBranch}..$pushBranch" --oneline
     if ($outgoing) {
         $outgoing | ForEach-Object { Write-Host "   $_" -ForegroundColor Green }
     } else {
-        Write-Host "   (Public repository is already up to date with $Branch. No new commits to push.)" -ForegroundColor Yellow
+        Write-Host "   (Public repository branch '$TargetBranch' is already up to date with $Branch. No new commits to push.)" -ForegroundColor Yellow
         return
     }
 
@@ -139,11 +151,11 @@ try {
     }
 
     # 7. Execute push
-    Write-Host "`n>>> Pushing $pushBranch to public/$Branch..." -ForegroundColor Cyan
+    Write-Host "`n>>> Pushing $pushBranch to public/$TargetBranch..." -ForegroundColor Cyan
     $pushArgs = @("push")
     if ($SkipTests) { $pushArgs += "--no-verify" }
     if ($FilterIgnored -or $Squash) { $pushArgs += "--force-with-lease" }
-    $pushArgs += @("public", "${pushBranch}:${Branch}")
+    $pushArgs += @("public", "${pushBranch}:${TargetBranch}")
     git -C $ScriptDir @pushArgs
     if ($LASTEXITCODE -ne 0) {
         Write-Host "[ERROR] git push public failed!" -ForegroundColor Red

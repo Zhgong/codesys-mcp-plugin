@@ -782,5 +782,114 @@ namespace CodesysMcpTests
 
             Assert.AreEqual("AxisY1", CodesysOperations.ResolveDefaultXyYAxisName(null));
         }
+
+        [TestMethod]
+        public void TestResolveDefaultTaskName()
+        {
+            Assert.AreEqual("MainTask", CodesysOperations.ResolveDefaultTaskName(null));
+            Assert.AreEqual("MainTask", CodesysOperations.ResolveDefaultTaskName(new string[0]));
+            Assert.AreEqual("MainTask", CodesysOperations.ResolveDefaultTaskName(new[] { "VISU_TASK", "FastTask", "MainTask" }));
+            Assert.AreEqual("FastTask", CodesysOperations.ResolveDefaultTaskName(new[] { "VISU_TASK", "FastTask", "SlowTask" }));
+            Assert.AreEqual("VISU_TASK", CodesysOperations.ResolveDefaultTaskName(new[] { "VISU_TASK" }));
+        }
+
+        [TestMethod]
+        public void TestNormalizeTraceVariableList()
+        {
+            var vars = CodesysOperations.NormalizeTraceVariableList(new[] { " PLC_PRG.rA ", "", "plc_prg.ra", "PLC_PRG.rB" }, "PLC_PRG.rC");
+            Assert.AreEqual(3, vars.Count);
+            Assert.AreEqual("PLC_PRG.rA", vars[0]);
+            Assert.AreEqual("PLC_PRG.rB", vars[1]);
+            Assert.AreEqual("PLC_PRG.rC", vars[2]);
+
+            var onlyShorthand = CodesysOperations.NormalizeTraceVariableList(null, "PLC_PRG.rX");
+            Assert.AreEqual(1, onlyShorthand.Count);
+            Assert.AreEqual("PLC_PRG.rX", onlyShorthand[0]);
+        }
+
+        [TestMethod]
+        public void TestResolveManagerBackedControlAliases()
+        {
+            var ab = CodesysOperations.ResolveNativeVisuControl("alarm_banner");
+            Assert.AreEqual("VisuFbElemAlarmBanner", ab.RepositoryTypeName);
+
+            var at = CodesysOperations.ResolveNativeVisuControl("alarm_table");
+            Assert.AreEqual("VisuFbElemAlarmTable", at.RepositoryTypeName);
+
+            var rt = CodesysOperations.ResolveNativeVisuControl("runtime_trace");
+            Assert.AreEqual("VisuFbElemRuntimeTrace", rt.RepositoryTypeName);
+
+            var tr = CodesysOperations.ResolveNativeVisuControl("trend");
+            Assert.AreEqual("VisuFbElemTrend", tr.RepositoryTypeName);
+        }
+
+        [TestMethod]
+        public void TestManagerBackedControlsContractIfInstalled()
+        {
+            var roots = new[]
+            {
+                @"C:\Program Files (x86)\CODESYS 3.5.20.50\CODESYS",
+                @"C:\Program Files\CODESYS 3.5.22.20\CODESYS"
+            };
+            int checkedCount = 0;
+
+            foreach (var root in roots)
+            {
+                if (!System.IO.Directory.Exists(root)) continue;
+
+                var commonDir = System.IO.Path.Combine(root, "Common");
+                bool inResolve = false;
+                ResolveEventHandler resolver = (s, e) =>
+                {
+                    if (inResolve) return null;
+                    inResolve = true;
+                    try
+                    {
+                        var an = new System.Reflection.AssemblyName(e.Name).Name;
+                        var cand = System.IO.Path.Combine(commonDir, an + ".dll");
+                        if (System.IO.File.Exists(cand)) return System.Reflection.Assembly.LoadFrom(cand);
+                        return null;
+                    }
+                    finally { inResolve = false; }
+                };
+
+                AppDomain.CurrentDomain.AssemblyResolve += resolver;
+                try
+                {
+                    var acFiles = System.IO.Directory.GetFiles(root, "AlarmConfigurationObjects.plugin.dll", System.IO.SearchOption.AllDirectories);
+                    var trFiles = System.IO.Directory.GetFiles(root, "TrendRecordingObjects.plugin.dll", System.IO.SearchOption.AllDirectories);
+                    var veFiles = System.IO.Directory.GetFiles(root, "VisualElem.plugin.dll", System.IO.SearchOption.AllDirectories);
+                    Assert.IsTrue(acFiles.Length > 0, $"AlarmConfigurationObjects.plugin.dll missing in {root}");
+                    Assert.IsTrue(trFiles.Length > 0, $"TrendRecordingObjects.plugin.dll missing in {root}");
+                    Assert.IsTrue(veFiles.Length > 0, $"VisualElem.plugin.dll missing in {root}");
+
+                    var acAsm = System.Reflection.Assembly.LoadFrom(acFiles[0]);
+                    Assert.IsNotNull(acAsm.GetType("_3S.CoDeSys.AlarmConfigurationObjects.AlarmConfigurationObject"), $"AlarmConfigurationObject missing in {root}");
+                    Assert.IsNotNull(acAsm.GetType("_3S.CoDeSys.AlarmConfigurationObjects.AlarmConfigurationObjectFactory"), $"AlarmConfigurationObjectFactory missing in {root}");
+                    Assert.IsNotNull(acAsm.GetType("_3S.CoDeSys.AlarmConfigurationObjects.AlarmGroupObject"), $"AlarmGroupObject missing in {root}");
+                    Assert.IsNotNull(acAsm.GetType("_3S.CoDeSys.AlarmConfigurationObjects.Alarm"), $"Alarm missing in {root}");
+                    Assert.IsNotNull(acAsm.GetType("_3S.CoDeSys.AlarmConfigurationObjects.DigitalObservation"), $"DigitalObservation missing in {root}");
+
+                    var trAsm = System.Reflection.Assembly.LoadFrom(trFiles[0]);
+                    Assert.IsNotNull(trAsm.GetType("_3S.CoDeSys.TrendRecordingObjects.TrendRecordingManagerObject"), $"TrendRecordingManagerObject missing in {root}");
+                    Assert.IsNotNull(trAsm.GetType("_3S.CoDeSys.TrendRecordingObjects.TrendRecordingManagerObjectFactory"), $"TrendRecordingManagerObjectFactory missing in {root}");
+                    Assert.IsNotNull(trAsm.GetType("_3S.CoDeSys.TrendRecordingObjects.TrendRecordingObject"), $"TrendRecordingObject missing in {root}");
+                    Assert.IsNotNull(trAsm.GetType("_3S.CoDeSys.TrendRecordingObjects.TrendRecordingObjectFactory"), $"TrendRecordingObjectFactory missing in {root}");
+
+                    var veAsm = System.Reflection.Assembly.LoadFrom(veFiles[0]);
+                    Assert.IsNotNull(veAsm.GetType("_3S.CoDeSys.VisualElem.RendererEditor.Trace.ElementPacketBundle"), $"ElementPacketBundle missing in {root}");
+                    Assert.IsNotNull(veAsm.GetType("_3S.CoDeSys.VisualElem.Trace.Objects.TraceMgrPacket"), $"TraceMgrPacket missing in {root}");
+                    Assert.IsNotNull(veAsm.GetType("_3S.CoDeSys.VisualElem.Trace.Objects.TraceMgrVariable"), $"TraceMgrVariable missing in {root}");
+
+                    checkedCount++;
+                }
+                finally
+                {
+                    AppDomain.CurrentDomain.AssemblyResolve -= resolver;
+                }
+            }
+
+            Console.WriteLine($"    (Verified manager-backed Alarm/Trend/RuntimeTrace real-DLL contract across {checkedCount} CODESYS installation(s))");
+        }
     }
 }

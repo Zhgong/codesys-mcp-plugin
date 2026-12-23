@@ -798,6 +798,15 @@ namespace CodesysMcp
                                         }
                                     }
                                 }
+                                List<string> ctrlTraceVars = null;
+                                if (cd.ContainsKey("trace_variables") && cd["trace_variables"] is System.Collections.IEnumerable tvEnum)
+                                {
+                                    ctrlTraceVars = new List<string>();
+                                    foreach (var tv in tvEnum)
+                                    {
+                                        if (tv != null && !string.IsNullOrWhiteSpace(tv.ToString())) ctrlTraceVars.Add(tv.ToString());
+                                    }
+                                }
                                 cvControls.Add(new VisuControlSpec
                                 {
                                     type = cd.ContainsKey("type") && cd["type"] != null ? cd["type"].ToString() : "label",
@@ -807,6 +816,12 @@ namespace CodesysMcp
                                     xVariable = cd.ContainsKey("x_variable") && cd["x_variable"] != null ? cd["x_variable"].ToString() : string.Empty,
                                     yVariable = cd.ContainsKey("y_variable") && cd["y_variable"] != null ? cd["y_variable"].ToString() : string.Empty,
                                     curves = ctrlCurves,
+                                    taskName = cd.ContainsKey("task_name") && cd["task_name"] != null ? cd["task_name"].ToString() : string.Empty,
+                                    traceVariables = ctrlTraceVars,
+                                    alarmExpression = cd.ContainsKey("alarm_expression") && cd["alarm_expression"] != null
+                                        ? cd["alarm_expression"].ToString()
+                                        : (cd.ContainsKey("alarm_variable") && cd["alarm_variable"] != null ? cd["alarm_variable"].ToString() : string.Empty),
+                                    alarmMessage = cd.ContainsKey("alarm_message") && cd["alarm_message"] != null ? cd["alarm_message"].ToString() : string.Empty,
                                     action = cd.ContainsKey("action") && cd["action"] != null ? cd["action"].ToString() : string.Empty,
                                     stCode = cd.ContainsKey("st_code") && cd["st_code"] != null ? cd["st_code"].ToString() : string.Empty,
                                     targetVisu = cd.ContainsKey("target_visu") && cd["target_visu"] != null
@@ -892,6 +907,15 @@ namespace CodesysMcp
                                         }
                                     }
                                 }
+                                List<string> opTraceVars = null;
+                                if (od.ContainsKey("trace_variables") && od["trace_variables"] is System.Collections.IEnumerable otvEnum)
+                                {
+                                    opTraceVars = new List<string>();
+                                    foreach (var tv in otvEnum)
+                                    {
+                                        if (tv != null && !string.IsNullOrWhiteSpace(tv.ToString())) opTraceVars.Add(tv.ToString());
+                                    }
+                                }
                                 edvOps.Add(new VisuElementPatch
                                 {
                                     op = od.ContainsKey("op") && od["op"] != null ? od["op"].ToString() : string.Empty,
@@ -905,6 +929,12 @@ namespace CodesysMcp
                                     xVariable = (od.ContainsKey("x_variable") && od["x_variable"] != null) ? od["x_variable"].ToString() : null,
                                     yVariable = (od.ContainsKey("y_variable") && od["y_variable"] != null) ? od["y_variable"].ToString() : null,
                                     curves = opCurves,
+                                    taskName = (od.ContainsKey("task_name") && od["task_name"] != null) ? od["task_name"].ToString() : null,
+                                    traceVariables = opTraceVars,
+                                    alarmExpression = (od.ContainsKey("alarm_expression") && od["alarm_expression"] != null)
+                                        ? od["alarm_expression"].ToString()
+                                        : ((od.ContainsKey("alarm_variable") && od["alarm_variable"] != null) ? od["alarm_variable"].ToString() : null),
+                                    alarmMessage = (od.ContainsKey("alarm_message") && od["alarm_message"] != null) ? od["alarm_message"].ToString() : null,
                                     action = (od.ContainsKey("action") && od["action"] != null) ? od["action"].ToString() : null,
                                     stCode = (od.ContainsKey("st_code") && od["st_code"] != null) ? od["st_code"].ToString() : null,
                                     targetVisu = (od.ContainsKey("target_visu") && od["target_visu"] != null)
