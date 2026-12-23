@@ -659,5 +659,128 @@ namespace CodesysMcpTests
             Assert.AreEqual(50, pts[2].X);
             Assert.AreEqual(120, pts[2].Y);
         }
+
+        [TestMethod]
+        public void TestArrayAndChartControlMappings()
+        {
+            var tableMap = CodesysOperations.ResolveNativeVisuControl("table");
+            Assert.AreEqual("VisuFbElemTable", tableMap.RepositoryTypeName);
+
+            var comboMap = CodesysOperations.ResolveNativeVisuControl("combo_box_array");
+            Assert.AreEqual("VisuFbComboBoxArray", comboMap.RepositoryTypeName);
+
+            var xyMap = CodesysOperations.ResolveNativeVisuControl("xy_chart");
+            Assert.AreEqual("VisuFbElemXYChart", xyMap.RepositoryTypeName);
+
+            var xyAlias = CodesysOperations.ResolveNativeVisuControl("xychart");
+            Assert.AreEqual("VisuFbElemXYChart", xyAlias.RepositoryTypeName);
+
+            var histMap = CodesysOperations.ResolveNativeVisuControl("histogram");
+            Assert.AreEqual("VisuFbHistogram", histMap.RepositoryTypeName);
+        }
+
+        [TestMethod]
+        [STAThread]
+        public void TestArrayAndChartRealDllContractIfInstalled()
+        {
+            string[] candidateRoots =
+            {
+                @"C:\Program Files (x86)\CODESYS 3.5.20.50\CODESYS",
+                @"C:\Program Files\CODESYS 3.5.22.20\CODESYS"
+            };
+
+            int checkedCount = 0;
+            foreach (var root in candidateRoots)
+            {
+                if (!System.IO.Directory.Exists(root)) continue;
+                var veFiles = System.IO.Directory.GetFiles(root, "VisualElem.plugin.dll", System.IO.SearchOption.AllDirectories);
+                if (veFiles.Length == 0) continue;
+
+                var index = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var dll in System.IO.Directory.GetFiles(root, "*.dll", System.IO.SearchOption.AllDirectories))
+                {
+                    string key = System.IO.Path.GetFileNameWithoutExtension(dll);
+                    if (!index.ContainsKey(key)) index[key] = dll;
+                }
+
+                ResolveEventHandler resolver = (sender, e) =>
+                {
+                    try
+                    {
+                        var an = new System.Reflection.AssemblyName(e.Name).Name;
+                        if (index.TryGetValue(an, out var p)) return System.Reflection.Assembly.LoadFrom(p);
+                    }
+                    catch { }
+                    return null;
+                };
+
+                AppDomain.CurrentDomain.AssemblyResolve += resolver;
+                try
+                {
+                    var veAsm = System.Reflection.Assembly.LoadFrom(veFiles[0]);
+                    var listener = veAsm.GetType("_3S.CoDeSys.VisualElem.Table.ComplexPropertyChangeListener.DataArrayComplexPropertyChangeListener");
+                    Assert.IsNotNull(listener, $"DataArrayComplexPropertyChangeListener missing in {root}");
+                    var updateMethod = Array.Find(
+                        listener.GetMethods(
+                            System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Instance),
+                        m => m.Name == "UpdateDataArray" && m.GetParameters().Length == 2);
+                    Assert.IsNotNull(updateMethod, $"UpdateDataArray(rawElem, guid) missing in {root}");
+
+                    var pktType = veAsm.GetType("_3S.CoDeSys.VisualElem.XYChart.Packet.XYChartPropertiesPacket");
+                    var crvType = veAsm.GetType("_3S.CoDeSys.VisualElem.XYChart.Packet.XYChartPropertiesCurve");
+                    var axisType = veAsm.GetType("_3S.CoDeSys.VisualElem.XYChart.Packet.XYChartPropertiesAxis");
+                    var bundleType = veAsm.GetType("_3S.CoDeSys.VisualElem.RendererEditor.XYChart.XYElementPacketBundle");
+                    Assert.IsNotNull(pktType, $"XYChartPropertiesPacket missing in {root}");
+                    Assert.IsNotNull(crvType, $"XYChartPropertiesCurve missing in {root}");
+                    Assert.IsNotNull(axisType, $"XYChartPropertiesAxis missing in {root}");
+                    Assert.IsNotNull(axisType.GetProperty("AxisPosition"), $"XYChartPropertiesAxis.AxisPosition missing in {root}");
+                    Assert.IsNotNull(bundleType, $"XYElementPacketBundle missing in {root}");
+                    Assert.IsNotNull(bundleType.GetProperty("Packet"), $"XYElementPacketBundle.Packet missing in {root}");
+                    Assert.IsNotNull(pktType.GetMethod("AddCurve"), $"AddCurve missing in {root}");
+                    Assert.IsNotNull(crvType.GetProperty("DataXVariable"), $"DataXVariable missing in {root}");
+                    Assert.IsNotNull(crvType.GetProperty("DataYVariable"), $"DataYVariable missing in {root}");
+                    checkedCount++;
+                }
+                finally
+                {
+                    AppDomain.CurrentDomain.AssemblyResolve -= resolver;
+                }
+            }
+
+            Console.WriteLine($"    (Verified array/chart real-DLL contract across {checkedCount} CODESYS installation(s))");
+        }
+
+        private class MockXyAxis
+        {
+            public string AxisName { get; set; }
+            public string AxisPosition { get; set; }
+        }
+
+        [TestMethod]
+        public void ResolveDefaultXyYAxisName_SkipsAxisXAndSelectsYAxis()
+        {
+            var axes = new[]
+            {
+                new MockXyAxis { AxisName = "AxisX", AxisPosition = "Axis_X" },
+                new MockXyAxis { AxisName = "AxisY1", AxisPosition = "Axis_Left" },
+                new MockXyAxis { AxisName = "AxisY2", AxisPosition = "Axis_Right" }
+            };
+            Assert.AreEqual("AxisY1", CodesysOperations.ResolveDefaultXyYAxisName(axes));
+
+            var onlyX = new[]
+            {
+                new MockXyAxis { AxisName = "AxisX", AxisPosition = "Axis_X" }
+            };
+            Assert.AreEqual("AxisY1", CodesysOperations.ResolveDefaultXyYAxisName(onlyX));
+
+            var customNameXPos = new[]
+            {
+                new MockXyAxis { AxisName = "XMain", AxisPosition = "Axis_X" },
+                new MockXyAxis { AxisName = "PressureY", AxisPosition = "Axis_Left" }
+            };
+            Assert.AreEqual("PressureY", CodesysOperations.ResolveDefaultXyYAxisName(customNameXPos));
+
+            Assert.AreEqual("AxisY1", CodesysOperations.ResolveDefaultXyYAxisName(null));
+        }
     }
 }

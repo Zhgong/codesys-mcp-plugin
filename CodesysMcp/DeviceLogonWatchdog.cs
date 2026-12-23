@@ -85,7 +85,10 @@ namespace CodesysMcp
 
         public static bool IsConfirmPromptDialog(string className, string title)
         {
-            return string.Equals(className, "#32770", StringComparison.OrdinalIgnoreCase) &&
+            if (string.IsNullOrEmpty(className)) return false;
+            bool isDialogClass = string.Equals(className, "#32770", StringComparison.OrdinalIgnoreCase) ||
+                                 className.StartsWith("WindowsForms10.Window", StringComparison.OrdinalIgnoreCase);
+            return isDialogClass &&
                    string.Equals((title ?? string.Empty).Trim(), "CODESYS", StringComparison.OrdinalIgnoreCase);
         }
 
@@ -163,11 +166,11 @@ namespace CodesysMcp
                         GetWindowText(ch, cbText, 512);
                         string chText = (cbText.ToString() ?? string.Empty).Trim();
 
-                        if (string.Equals(chCls, "Static", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(chText))
+                        if (chCls.IndexOf("STATIC", StringComparison.OrdinalIgnoreCase) >= 0 && !string.IsNullOrEmpty(chText))
                         {
                             staticTexts.Add(chText);
                         }
-                        else if (string.Equals(chCls, "Button", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(chText))
+                        else if (chCls.IndexOf("BUTTON", StringComparison.OrdinalIgnoreCase) >= 0 && !string.IsNullOrEmpty(chText))
                         {
                             buttonCaptions.Add(chText);
                         }
@@ -272,14 +275,14 @@ namespace CodesysMcp
                     GetWindowText(ch, sbText, 512);
                     string text = (sbText.ToString() ?? string.Empty).Trim();
 
-                    if (string.Equals(cls, "Static", StringComparison.OrdinalIgnoreCase))
+                    if (cls.IndexOf("STATIC", StringComparison.OrdinalIgnoreCase) >= 0)
                     {
                         if (!string.IsNullOrEmpty(text))
                         {
                             staticTexts.Add(text.Replace("\r", " ").Replace("\n", " "));
                         }
                     }
-                    else if (string.Equals(cls, "Button", StringComparison.OrdinalIgnoreCase))
+                    else if (cls.IndexOf("BUTTON", StringComparison.OrdinalIgnoreCase) >= 0)
                     {
                         int id = GetDlgCtrlID(ch);
                         buttons.Add($"ID={id} '{text}'");

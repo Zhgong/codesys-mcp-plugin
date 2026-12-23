@@ -777,11 +777,36 @@ namespace CodesysMcp
                                         }
                                     }
                                 }
+                                List<VisuXyCurveSpec> ctrlCurves = null;
+                                if (cd.ContainsKey("curves") && cd["curves"] is System.Collections.IEnumerable crvEnum)
+                                {
+                                    ctrlCurves = new List<VisuXyCurveSpec>();
+                                    foreach (var cv in crvEnum)
+                                    {
+                                        if (cv is Dictionary<string, object> cvd)
+                                        {
+                                            ctrlCurves.Add(new VisuXyCurveSpec
+                                            {
+                                                name = cvd.ContainsKey("name") && cvd["name"] != null ? cvd["name"].ToString() : string.Empty,
+                                                xVariable = cvd.ContainsKey("x_variable") && cvd["x_variable"] != null ? cvd["x_variable"].ToString() : string.Empty,
+                                                yVariable = cvd.ContainsKey("y_variable") && cvd["y_variable"] != null ? cvd["y_variable"].ToString() : string.Empty,
+                                                axis = cvd.ContainsKey("axis") && cvd["axis"] != null ? cvd["axis"].ToString() : string.Empty,
+                                                baseType = cvd.ContainsKey("base_type") && cvd["base_type"] != null ? cvd["base_type"].ToString() : "REAL",
+                                                lowerBound = cvd.ContainsKey("lower_bound") && cvd["lower_bound"] != null ? (int?)Convert.ToInt32(cvd["lower_bound"]) : null,
+                                                upperBound = cvd.ContainsKey("upper_bound") && cvd["upper_bound"] != null ? (int?)Convert.ToInt32(cvd["upper_bound"]) : null
+                                            });
+                                        }
+                                    }
+                                }
                                 cvControls.Add(new VisuControlSpec
                                 {
                                     type = cd.ContainsKey("type") && cd["type"] != null ? cd["type"].ToString() : "label",
                                     text = cd.ContainsKey("text") && cd["text"] != null ? cd["text"].ToString() : string.Empty,
                                     variable = cd.ContainsKey("variable") && cd["variable"] != null ? cd["variable"].ToString() : string.Empty,
+                                    dataArray = cd.ContainsKey("data_array") && cd["data_array"] != null ? cd["data_array"].ToString() : string.Empty,
+                                    xVariable = cd.ContainsKey("x_variable") && cd["x_variable"] != null ? cd["x_variable"].ToString() : string.Empty,
+                                    yVariable = cd.ContainsKey("y_variable") && cd["y_variable"] != null ? cd["y_variable"].ToString() : string.Empty,
+                                    curves = ctrlCurves,
                                     action = cd.ContainsKey("action") && cd["action"] != null ? cd["action"].ToString() : string.Empty,
                                     stCode = cd.ContainsKey("st_code") && cd["st_code"] != null ? cd["st_code"].ToString() : string.Empty,
                                     targetVisu = cd.ContainsKey("target_visu") && cd["target_visu"] != null
@@ -846,6 +871,27 @@ namespace CodesysMcp
                                         }
                                     }
                                 }
+                                List<VisuXyCurveSpec> opCurves = null;
+                                if (od.ContainsKey("curves") && od["curves"] is System.Collections.IEnumerable ocrvEnum)
+                                {
+                                    opCurves = new List<VisuXyCurveSpec>();
+                                    foreach (var cv in ocrvEnum)
+                                    {
+                                        if (cv is Dictionary<string, object> cvd)
+                                        {
+                                            opCurves.Add(new VisuXyCurveSpec
+                                            {
+                                                name = cvd.ContainsKey("name") && cvd["name"] != null ? cvd["name"].ToString() : string.Empty,
+                                                xVariable = cvd.ContainsKey("x_variable") && cvd["x_variable"] != null ? cvd["x_variable"].ToString() : string.Empty,
+                                                yVariable = cvd.ContainsKey("y_variable") && cvd["y_variable"] != null ? cvd["y_variable"].ToString() : string.Empty,
+                                                axis = cvd.ContainsKey("axis") && cvd["axis"] != null ? cvd["axis"].ToString() : string.Empty,
+                                                baseType = cvd.ContainsKey("base_type") && cvd["base_type"] != null ? cvd["base_type"].ToString() : "REAL",
+                                                lowerBound = cvd.ContainsKey("lower_bound") && cvd["lower_bound"] != null ? (int?)Convert.ToInt32(cvd["lower_bound"]) : null,
+                                                upperBound = cvd.ContainsKey("upper_bound") && cvd["upper_bound"] != null ? (int?)Convert.ToInt32(cvd["upper_bound"]) : null
+                                            });
+                                        }
+                                    }
+                                }
                                 edvOps.Add(new VisuElementPatch
                                 {
                                     op = od.ContainsKey("op") && od["op"] != null ? od["op"].ToString() : string.Empty,
@@ -855,6 +901,10 @@ namespace CodesysMcp
                                     type = (od.ContainsKey("type") && od["type"] != null) ? od["type"].ToString() : null,
                                     text = (od.ContainsKey("text") && od["text"] != null) ? od["text"].ToString() : null,
                                     variable = (od.ContainsKey("variable") && od["variable"] != null) ? od["variable"].ToString() : null,
+                                    dataArray = (od.ContainsKey("data_array") && od["data_array"] != null) ? od["data_array"].ToString() : null,
+                                    xVariable = (od.ContainsKey("x_variable") && od["x_variable"] != null) ? od["x_variable"].ToString() : null,
+                                    yVariable = (od.ContainsKey("y_variable") && od["y_variable"] != null) ? od["y_variable"].ToString() : null,
+                                    curves = opCurves,
                                     action = (od.ContainsKey("action") && od["action"] != null) ? od["action"].ToString() : null,
                                     stCode = (od.ContainsKey("st_code") && od["st_code"] != null) ? od["st_code"].ToString() : null,
                                     targetVisu = (od.ContainsKey("target_visu") && od["target_visu"] != null)

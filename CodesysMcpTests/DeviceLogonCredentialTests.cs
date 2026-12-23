@@ -89,8 +89,9 @@ namespace CodesysMcpTests
             Assert.IsFalse(DeviceLogonWatchdog.IsDeviceLogonTitle(null));
 
             Assert.IsTrue(DeviceLogonWatchdog.IsConfirmPromptDialog("#32770", "CODESYS"));
-            Assert.IsFalse(DeviceLogonWatchdog.IsConfirmPromptDialog("WindowsForms10.Window.8.app.0", "CODESYS"));
+            Assert.IsTrue(DeviceLogonWatchdog.IsConfirmPromptDialog("WindowsForms10.Window.8.app.0.13965fa_r6_ad1", "CODESYS"));
             Assert.IsFalse(DeviceLogonWatchdog.IsConfirmPromptDialog("#32770", "Other App"));
+            Assert.IsFalse(DeviceLogonWatchdog.IsConfirmPromptDialog("WindowsForms10.Window.8.app.0.13965fa_r6_ad1", "CounterVisuDemo.project - CODESYS V3.5 SP22 Patch 2"));
         }
 
         [TestMethod]

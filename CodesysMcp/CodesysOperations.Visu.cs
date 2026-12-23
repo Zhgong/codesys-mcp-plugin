@@ -58,11 +58,26 @@ namespace CodesysMcp
         public string message { get; set; }
     }
 
+    public class VisuXyCurveSpec
+    {
+        public string name { get; set; } = string.Empty;
+        public string xVariable { get; set; } = string.Empty;
+        public string yVariable { get; set; } = string.Empty;
+        public string axis { get; set; } = string.Empty;
+        public string baseType { get; set; } = "REAL";
+        public int? lowerBound { get; set; }
+        public int? upperBound { get; set; }
+    }
+
     public class VisuControlSpec
     {
-        public string type { get; set; } = "label"; // "button" | "toggle_button" | "label" | "textfield" | "display" | "lamp" | "push_switch" | "push_switch_led" | "rocker_switch" | "power_switch" | "rotary_switch" | "dip_switch" | "rectangle" | "rounded_rectangle" | "ellipse" | "bar_display" | "progress_bar" | "checkbox" | "slider"
+        public string type { get; set; } = "label"; // "button" | "toggle_button" | "label" | "textfield" | "display" | "lamp" | "push_switch" | "push_switch_led" | "rocker_switch" | "power_switch" | "rotary_switch" | "dip_switch" | "rectangle" | "rounded_rectangle" | "ellipse" | "bar_display" | "progress_bar" | "checkbox" | "slider" | "table" | "combo_box_array" | "xy_chart" | "histogram"
         public string text { get; set; } = string.Empty;
         public string variable { get; set; } = string.Empty;
+        public string dataArray { get; set; } = string.Empty;
+        public string xVariable { get; set; } = string.Empty;
+        public string yVariable { get; set; } = string.Empty;
+        public List<VisuXyCurveSpec> curves { get; set; } = null;
         public string action { get; set; } = string.Empty; // "toggle" | "tap" | "st_code" | "write_variable" | "change_visu" | "open_dialog" | "close_dialog" | "none"
         public string stCode { get; set; } = string.Empty;
         public string targetVisu { get; set; } = string.Empty;
@@ -132,6 +147,10 @@ namespace CodesysMcp
         public string type { get; set; }
         public string text { get; set; }
         public string variable { get; set; }
+        public string dataArray { get; set; }
+        public string xVariable { get; set; }
+        public string yVariable { get; set; }
+        public List<VisuXyCurveSpec> curves { get; set; }
         public string action { get; set; }
         public string stCode { get; set; }
         public string targetVisu { get; set; }
@@ -844,6 +863,23 @@ namespace CodesysMcp
                         NormalizedType = "table",
                         EnumName = null,
                         RepositoryTypeName = "VisuFbElemTable",
+                        FallbackEnumName = "Rectangle"
+                    };
+                case "xy_chart":
+                case "xychart":
+                    return new NativeVisuControlMapping
+                    {
+                        NormalizedType = "xy_chart",
+                        EnumName = null,
+                        RepositoryTypeName = "VisuFbElemXYChart",
+                        FallbackEnumName = "Rectangle"
+                    };
+                case "histogram":
+                    return new NativeVisuControlMapping
+                    {
+                        NormalizedType = "histogram",
+                        EnumName = null,
+                        RepositoryTypeName = "VisuFbHistogram",
                         FallbackEnumName = "Rectangle"
                     };
                 case "trend":
@@ -2305,6 +2341,17 @@ namespace CodesysMcp
                 ApplyVisuColorProperty(elem, "Alarm state.Frame color", ctrl.alarmFrameColor, warnings, $"{label}.alarm_frame_color");
             }
 
+            if (!string.IsNullOrWhiteSpace(ctrl.dataArray))
+            {
+                TryApplyDataArrayConfig(visuExt, elem, owningVisuGuid, ctrl.dataArray, warnings, $"{label}.data_array");
+            }
+
+            if ((ctrl.curves != null && ctrl.curves.Count > 0) ||
+                (!string.IsNullOrWhiteSpace(ctrl.xVariable) && !string.IsNullOrWhiteSpace(ctrl.yVariable)))
+            {
+                TryApplyXyChartConfig(visuExt, elem, ctrl.xVariable, ctrl.yVariable, ctrl.curves, warnings, $"{label}.xy_chart");
+            }
+
             if (ctrl.properties != null)
             {
                 foreach (var kv in ctrl.properties)
@@ -2314,6 +2361,265 @@ namespace CodesysMcp
             }
 
             return elem;
+        }
+
+        private static bool TryApplyDataArrayConfig(
+            object visuExt,
+            object elem,
+            Guid owningVisuGuid,
+            string dataArrayExpr,
+            List<string> warnings,
+            string label)
+        {
+            if (elem == null || string.IsNullOrWhiteSpace(dataArrayExpr)) return false;
+            string expr = dataArrayExpr.Trim();
+            bool ok = TrySetVisuProperty(elem, new[] { "Data array", "DataArray" }, expr, warnings, label);
+
+            try
+            {
+                var getId = elem.GetType().GetMethod("get_id", Type.EmptyTypes);
+                int elemId = getId != null ? Convert.ToInt32(getId.Invoke(elem, null)) : -1;
+                var rawElem = visuExt != null && elemId >= 0 ? FindModifyableRawElement(visuExt, elemId) : null;
+                if (rawElem != null)
+                {
+                    var listenerType = FindLoadedType("_3S.CoDeSys.VisualElem.Table.ComplexPropertyChangeListener.DataArrayComplexPropertyChangeListener");
+                    if (listenerType != null)
+                    {
+                        var updateMethod = listenerType.GetMethods(
+                            System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Instance)
+                            .FirstOrDefault(m => m.Name == "UpdateDataArray" && m.GetParameters().Length == 2);
+                        if (updateMethod != null)
+                        {
+                            object target = updateMethod.IsStatic ? null : Activator.CreateInstance(listenerType, true);
+                            updateMethod.Invoke(target, new object[] { rawElem, owningVisuGuid });
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                warnings?.Add($"{label}: DataArrayComplexPropertyChangeListener.UpdateDataArray warning: {(ex.InnerException ?? ex).Message}");
+            }
+
+            return ok;
+        }
+
+        public static string ResolveDefaultXyYAxisName(System.Collections.IEnumerable axes)
+        {
+            const string fallback = "AxisY1";
+            if (axes == null) return fallback;
+
+            var anyInstance = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            foreach (var ax in axes)
+            {
+                if (ax == null) continue;
+                var axType = ax.GetType();
+                string pos = axType.GetProperty("AxisPosition", anyInstance)?.GetValue(ax, null)?.ToString();
+                if (string.Equals(pos?.Trim(), "Axis_X", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                string name = axType.GetProperty("AxisName", anyInstance)?.GetValue(ax, null)?.ToString();
+                if (string.IsNullOrWhiteSpace(name)) continue;
+                if (string.Equals(name.Trim(), "AxisX", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                return name.Trim();
+            }
+            return fallback;
+        }
+
+        private static bool TryApplyXyChartConfig(
+            object visuExt,
+            object elem,
+            string xVarShorthand,
+            string yVarShorthand,
+            List<VisuXyCurveSpec> curves,
+            List<string> warnings,
+            string label)
+        {
+            if (elem == null) return false;
+            var effCurves = new List<VisuXyCurveSpec>();
+            if (curves != null && curves.Count > 0)
+            {
+                effCurves.AddRange(curves.Where(c => c != null));
+            }
+            else if (!string.IsNullOrWhiteSpace(xVarShorthand) && !string.IsNullOrWhiteSpace(yVarShorthand))
+            {
+                effCurves.Add(new VisuXyCurveSpec
+                {
+                    name = "Curve1",
+                    xVariable = xVarShorthand.Trim(),
+                    yVariable = yVarShorthand.Trim()
+                });
+            }
+            if (effCurves.Count == 0) return false;
+
+            try
+            {
+                var anyInstance = System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+                object packet = null;
+                object container = null;
+                object memberObj = null;
+
+                // Primary path: GenericVisualElem member Id=1147327394 ("XYChart") -> Value.XYPacket
+                var getId = elem.GetType().GetMethod("get_id", Type.EmptyTypes);
+                int elemId = getId != null ? Convert.ToInt32(getId.Invoke(elem, null)) : -1;
+                var rawElem = visuExt != null && elemId >= 0 ? FindModifyableRawElement(visuExt, elemId) : null;
+                if (rawElem != null)
+                {
+                    var getMemberById = rawElem.GetType().GetMethod("GetVisualElemMember", new[] { typeof(long) });
+                    if (getMemberById != null)
+                    {
+                        try { memberObj = getMemberById.Invoke(rawElem, new object[] { 1147327394L }); } catch { }
+                    }
+                    if (memberObj == null)
+                    {
+                        var getMemberByName = rawElem.GetType().GetMethod("GetVisualElemMember", new[] { typeof(string) });
+                        if (getMemberByName != null)
+                        {
+                            try { memberObj = getMemberByName.Invoke(rawElem, new object[] { "XYChart" }); } catch { }
+                        }
+                    }
+
+                    if (memberObj != null)
+                    {
+                        var valProp = memberObj.GetType().GetProperty("Value", anyInstance);
+                        container = valProp?.GetValue(memberObj);
+                        if (container != null)
+                        {
+                            var pktProp = container.GetType().GetProperty("Packet", anyInstance)
+                                          ?? container.GetType().GetProperty("XYPacket", anyInstance);
+                            if (pktProp != null)
+                            {
+                                packet = pktProp.GetValue(container);
+                            }
+                            else
+                            {
+                                var pktField = container.GetType().GetField("_packet", anyInstance)
+                                               ?? container.GetType().GetField("XYPacket", anyInstance)
+                                               ?? container.GetType().GetField("_xyPacket", anyInstance);
+                                packet = pktField?.GetValue(container);
+                            }
+                        }
+                    }
+                }
+
+                // Fallback path: direct get_property("XYChart")
+                if (packet == null)
+                {
+                    var getProp = elem.GetType().GetMethod("get_property", new[] { typeof(string) });
+                    if (getProp != null)
+                    {
+                        try { packet = getProp.Invoke(elem, new object[] { "XYChart" }); } catch { }
+                    }
+                }
+
+                if (packet == null)
+                {
+                    warnings?.Add($"{label}: could not read 'XYChart' property packet (member={memberObj?.GetType().Name}, container={container?.GetType().Name}).");
+                    return false;
+                }
+
+                var packetType = packet.GetType();
+                var curveType = FindLoadedType("_3S.CoDeSys.VisualElem.XYChart.Packet.XYChartPropertiesCurve");
+                var curvesProp = packetType.GetProperty("Curves");
+                var axesProp = packetType.GetProperty("Axes");
+                var addCurveMethod = packetType.GetMethod("AddCurve");
+
+                string defaultAxisName = ResolveDefaultXyYAxisName(axesProp?.GetValue(packet) as System.Collections.IEnumerable);
+
+                var existingCurves = (curvesProp?.GetValue(packet) as System.Collections.IEnumerable)?.Cast<object>().ToList() ?? new List<object>();
+
+                for (int i = 0; i < effCurves.Count; i++)
+                {
+                    var spec = effCurves[i];
+                    if (string.IsNullOrWhiteSpace(spec.xVariable) || string.IsNullOrWhiteSpace(spec.yVariable))
+                    {
+                        warnings?.Add($"{label}[{i}]: both x_variable and y_variable are required.");
+                        continue;
+                    }
+
+                    object curveObj = i < existingCurves.Count ? existingCurves[i] : null;
+                    if (curveObj == null && curveType != null && addCurveMethod != null)
+                    {
+                        curveObj = Activator.CreateInstance(curveType, true);
+                        addCurveMethod.Invoke(packet, new[] { curveObj });
+                    }
+                    if (curveObj == null)
+                    {
+                        warnings?.Add($"{label}[{i}]: failed to create or retrieve XYChartPropertiesCurve instance.");
+                        continue;
+                    }
+
+                    string cName = !string.IsNullOrWhiteSpace(spec.name) ? spec.name.Trim() : $"Curve{i + 1}";
+                    string baseType = !string.IsNullOrWhiteSpace(spec.baseType) ? spec.baseType.Trim() : "REAL";
+                    string existingAxis = curveObj.GetType().GetProperty("AxisToUse", anyInstance)?.GetValue(curveObj, null)?.ToString();
+                    string axisName = !string.IsNullOrWhiteSpace(spec.axis)
+                        ? spec.axis.Trim()
+                        : (!string.IsNullOrWhiteSpace(existingAxis) && !string.Equals(existingAxis.Trim(), "AxisX", StringComparison.OrdinalIgnoreCase)
+                            ? existingAxis.Trim()
+                            : defaultAxisName);
+                    int lo = spec.lowerBound ?? 0;
+                    int hi = spec.upperBound ?? 9;
+
+                    SetObjPropIfExists(curveObj, "CurveName", cName);
+                    SetObjPropIfExists(curveObj, "AxisToUse", axisName);
+
+                    string xExpr = spec.xVariable.Trim();
+                    SetObjPropIfExists(curveObj, "DataXVariable", xExpr);
+                    SetObjPropIfExists(curveObj, "DataXVariablePath", xExpr);
+                    SetObjPropIfExists(curveObj, "DataXVariableBaseType", baseType);
+                    SetObjPropIfExists(curveObj, "ArrayDimX", 1);
+                    SetObjPropIfExists(curveObj, "LowerBorderX1", lo);
+                    SetObjPropIfExists(curveObj, "UpperBorderX1", hi);
+
+                    string yExpr = spec.yVariable.Trim();
+                    SetObjPropIfExists(curveObj, "DataYVariable", yExpr);
+                    SetObjPropIfExists(curveObj, "DataYVariablePath", yExpr);
+                    SetObjPropIfExists(curveObj, "DataYVariableBaseType", baseType);
+                    SetObjPropIfExists(curveObj, "ArrayDimY", 1);
+                    SetObjPropIfExists(curveObj, "LowerBorderY1", lo);
+                    SetObjPropIfExists(curveObj, "UpperBorderY1", hi);
+                }
+
+                // If packet came from GenericVisualElem's XYPacket container, it was mutated in place
+                // (also invoke SetModified/Value setter if present so CODESYS marks the element dirty).
+                if (container != null)
+                {
+                    var pktProp = container.GetType().GetProperty("Packet", anyInstance)
+                                  ?? container.GetType().GetProperty("XYPacket", anyInstance);
+                    if (pktProp != null && pktProp.CanWrite)
+                    {
+                        try { pktProp.SetValue(container, packet, null); } catch { }
+                    }
+                    if (memberObj != null)
+                    {
+                        var valProp = memberObj.GetType().GetProperty("Value", anyInstance);
+                        if (valProp != null && valProp.CanWrite)
+                        {
+                            try { valProp.SetValue(memberObj, container, null); } catch { }
+                        }
+                    }
+                    return true;
+                }
+
+                return TrySetVisuProperty(elem, new[] { "XYChart" }, packet, warnings, label);
+            }
+            catch (Exception ex)
+            {
+                warnings?.Add($"{label}: XYChart configuration failed: {(ex.InnerException ?? ex).Message}");
+                return false;
+            }
+        }
+
+        private static void SetObjPropIfExists(object target, string propName, object value)
+        {
+            if (target == null || string.IsNullOrEmpty(propName)) return;
+            var p = target.GetType().GetProperty(propName, System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            if (p != null && p.CanWrite)
+            {
+                p.SetValue(target, value, null);
+            }
         }
 
         private static object AddAndWrapRawElement(object elemListObj, object rawElem)
@@ -2911,6 +3217,17 @@ namespace CodesysMcp
                                 ApplyVisuColorProperty(elem, "Alarm state.Frame color", p.alarmFrameColor, warnings, $"{label}.alarm_frame_color");
                             }
 
+                            if (!string.IsNullOrWhiteSpace(p.dataArray))
+                            {
+                                TryApplyDataArrayConfig(visuExt, elem, owningVisuGuid, p.dataArray, warnings, $"{label}.data_array");
+                            }
+
+                            if ((p.curves != null && p.curves.Count > 0) ||
+                                (!string.IsNullOrWhiteSpace(p.xVariable) && !string.IsNullOrWhiteSpace(p.yVariable)))
+                            {
+                                TryApplyXyChartConfig(visuExt, elem, p.xVariable, p.yVariable, p.curves, warnings, $"{label}.xy_chart");
+                            }
+
                             if (p.properties != null)
                             {
                                 foreach (var kv in p.properties)
@@ -2928,6 +3245,10 @@ namespace CodesysMcp
                                 type = !string.IsNullOrWhiteSpace(p.type) ? p.type : "label",
                                 text = p.text ?? string.Empty,
                                 variable = p.variable ?? string.Empty,
+                                dataArray = p.dataArray ?? string.Empty,
+                                xVariable = p.xVariable ?? string.Empty,
+                                yVariable = p.yVariable ?? string.Empty,
+                                curves = p.curves,
                                 action = p.action ?? string.Empty,
                                 stCode = p.stCode ?? string.Empty,
                                 targetVisu = p.targetVisu ?? string.Empty,
