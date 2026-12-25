@@ -27,6 +27,7 @@ param(
     [string]$Target = "Private",
 
     [switch]$SkipTests,
+    [switch]$SkipRemoteCiCheck,
     [switch]$Draft,
     [switch]$Force,
     [string]$Tag = "",
@@ -92,12 +93,19 @@ if (-not $SkipTests) {
     Write-Host "`n[Step 1/5] Skipping tests (-SkipTests specified)" -ForegroundColor Gray
 }
 
-# 4. Package binaries
+# 4. Package binaries (preserve clean tracked bin/Release state if clean beforehand)
 Write-Host "`n[Step 2/5] Packaging release binaries..." -ForegroundColor Green
-$packageScript = Join-Path $Root "package_release.ps1"
-& powershell -ExecutionPolicy Bypass -File $packageScript
-if ($LASTEXITCODE -ne 0) {
-    Write-Error "Packaging failed! Aborting release."
+$binReleaseWasClean = -not (git -C $Root status --porcelain -- bin/Release)
+try {
+    $packageScript = Join-Path $Root "package_release.ps1"
+    & powershell -ExecutionPolicy Bypass -File $packageScript
+    if ($LASTEXITCODE -ne 0) {
+        Write-Error "Packaging failed! Aborting release."
+    }
+} finally {
+    if ($binReleaseWasClean) {
+        git -C $Root checkout -- bin/Release 2>$null
+    }
 }
 
 $distZip = Join-Path $Root "dist\codesys-mcp-plugin-v$version.zip"
@@ -131,6 +139,53 @@ Write-Host ($notesContent | Out-String).Trim() -ForegroundColor DarkGray
 if ($Target -eq "Public") {
     Write-Host "`n[Step 4/5] Preparing public release target (master)..." -ForegroundColor Green
     $targetBranch = "master"
+    if (-not $SkipRemoteCiCheck) {
+        $masterSha = (gh api "repos/$PublicRepo/commits/master" --jq ".sha").Trim()
+        if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($masterSha)) {
+            Write-Error "Could not fetch public/master HEAD commit SHA from $PublicRepo."
+        }
+        $remoteVerB64 = (gh api "repos/$PublicRepo/contents/VERSION?ref=master" --jq ".content")
+        if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($remoteVerB64)) {
+            Write-Error "Could not read VERSION from public/master on $PublicRepo."
+        }
+        $remoteVersion = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String(($remoteVerB64 -replace '\s', ''))).Trim()
+        if ($remoteVersion -ne $version) {
+            Write-Error "VERSION mismatch! Local VERSION is '$version' but public/master VERSION is '$remoteVersion'. Sync public/master first."
+        }
+        Write-Host "   Verified public/master ($($masterSha.Substring(0, 7))) VERSION = $remoteVersion" -ForegroundColor Green
+
+        Write-Host "   Verifying GitHub Actions CI on public/master ($($masterSha.Substring(0, 7)))..." -ForegroundColor Cyan
+        $runs = $null
+        for ($attempt = 1; $attempt -le 6; $attempt++) {
+            $raw = gh run list --repo $PublicRepo --commit $masterSha --workflow ci.yml --limit 5 --json databaseId,status,conclusion,url 2>$null
+            if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($raw)) {
+                $parsed = $raw | ConvertFrom-Json
+                if ($parsed -and $parsed.Count -gt 0) {
+                    $runs = $parsed
+                    break
+                }
+            }
+            if ($attempt -lt 6) {
+                Start-Sleep -Seconds 4
+            }
+        }
+        if (-not $runs -or $runs.Count -eq 0) {
+            Write-Error "No GitHub Actions CI run found on $PublicRepo master ($masterSha). Aborting public release."
+        }
+        $run = $runs[0]
+        Write-Host "   CI Run: $($run.url) (status=$($run.status), conclusion=$($run.conclusion))" -ForegroundColor Gray
+        if ($run.status -ne "completed") {
+            gh run watch $run.databaseId --repo $PublicRepo --exit-status
+            if ($LASTEXITCODE -ne 0) {
+                Write-Error "Public master CI failed! Aborting release. ($($run.url))"
+            }
+        } elseif ($run.conclusion -ne "success") {
+            Write-Error "Public master CI concluded with '$($run.conclusion)'! Aborting release. ($($run.url))"
+        }
+        Write-Host "   [PASS] public/master CI is GREEN!" -ForegroundColor Green
+    } else {
+        Write-Host "   [WARN] Skipping remote CI verification (-SkipRemoteCiCheck)." -ForegroundColor Yellow
+    }
 } else {
     Write-Host "`n[Step 4/5] Checking Git Tag $Tag on origin..." -ForegroundColor Green
     $existingTags = git -C $Root tag -l $Tag

@@ -2,6 +2,16 @@
 
 All notable changes to the `codesys-mcp-plugin` (CODESYS Native C# Stdio MCP Server) project will be documented in this file.
 
+## [1.13.1] - 2026-12-25
+
+### Fixed
+- **Public Repository Source Tree Build Cleanup**: Removed the stale `CodesysMcp/CodesysOperations.Visu.cs` left over in the public repository after the `#45` modular Visu split so building from public source compiles cleanly with `0` errors.
+- **Release Sync Cleanup & Compile Gate (`sync_to_public.ps1`, `check_public_gate.ps1`)**: Cleared tracked files from the base branch (`git rm -rf --quiet .`) before checking out `development` during squash sync so removed/renamed files propagate cleanly, and removed `-SkipBuild` from Gate 3/3 in `check_public_gate.ps1` (restoring clean tracked `bin/Release` state in `finally`) so release builds are genuinely compiled before pushing.
+- **CI-Gated Public Release & `master` Merge Pipeline**: Upgraded `sync_to_public.ps1` to require passing Private GitHub Actions CI before syncing and merge into `public/master` via Pull Request (`release-sync -> master`) only after Public CI (`Public Repository Leak Check` + `Build & Test (Windows)`) passes; upgraded `publish_release.ps1` to verify `public/master` `VERSION` and green CI before creating a Public GitHub Release (with GitHub Branch Protection enabled on `public/master`).
+- **Windows CI Short-Path Test Normalization (`tests/test_run_codesys_mcp.py`)**: Normalized temporary directory paths via `GetLongPathNameW` (with `os.path.realpath` fallback) to eliminate Windows 8.3 short-path (`RUNNER~1` vs `runneradmin`) assertion failures on GitHub Actions `windows-latest`.
+
+Total registered MCP tools: **65** (28 read-only). Automated test suite: **247 C# + 19 Python PASS**.
+
 ## [1.13.0] - 2026-12-25
 
 ### Added

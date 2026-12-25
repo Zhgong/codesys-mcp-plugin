@@ -153,12 +153,19 @@ if (-not $SkipTests -and $rules.requireAllTestsPass) {
     Write-Host "`n>>> [Gate 3/3] Executing automated regression test suite..." -ForegroundColor Cyan
     $testScript = Join-Path $ScriptDir "run_tests.ps1"
     if (Test-Path $testScript) {
-        & powershell -ExecutionPolicy Bypass -File $testScript -SkipBuild
-        if ($LASTEXITCODE -ne 0) {
-            Write-Host "[FAIL] Test suite failed! Exit code: $LASTEXITCODE" -ForegroundColor Red
-            $violations += "Automated test suite failed with exit code $LASTEXITCODE"
-        } else {
-            Write-Host "   [PASS] All core unit tests and protocol tests passed." -ForegroundColor Green
+        $binReleaseWasClean = -not (git -C $ScriptDir status --porcelain -- bin/Release)
+        try {
+            & powershell -ExecutionPolicy Bypass -File $testScript
+            if ($LASTEXITCODE -ne 0) {
+                Write-Host "[FAIL] Test suite failed! Exit code: $LASTEXITCODE" -ForegroundColor Red
+                $violations += "Automated test suite failed with exit code $LASTEXITCODE"
+            } else {
+                Write-Host "   [PASS] All core unit tests and protocol tests passed." -ForegroundColor Green
+            }
+        } finally {
+            if ($binReleaseWasClean) {
+                git -C $ScriptDir checkout -- bin/Release 2>$null
+            }
         }
     } else {
         Write-Host "   [WARN] run_tests.ps1 not found, skipping automated test gate." -ForegroundColor Yellow
