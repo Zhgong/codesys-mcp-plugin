@@ -133,12 +133,14 @@ namespace CodesysMcp
                     var appExt = GetActiveApplicationObject(projExt.BaseObject);
                     object targetContainerObj = appExt ?? projExt.BaseObject;
                     string leafName = name;
-                    if (name.Contains(".") || name.Contains("/"))
+                    bool isPouPoolTarget = false;
+                    if (name.Contains("/") || name.Contains("\\") || name.Contains("."))
                     {
-                        char sep = name.Contains("/") ? '/' : '.';
+                        char sep = name.Contains("/") ? '/' : (name.Contains("\\") ? '\\' : '.');
                         int lastSep = name.LastIndexOf(sep);
                         string parentPath = name.Substring(0, lastSep);
                         leafName = name.Substring(lastSep + 1);
+                        isPouPoolTarget = IsPouPoolRootPath(parentPath, out _);
                         if (string.Equals(pouTypeStr, "Method", StringComparison.OrdinalIgnoreCase) ||
                             string.Equals(pouTypeStr, "Property", StringComparison.OrdinalIgnoreCase))
                         {
@@ -155,12 +157,7 @@ namespace CodesysMcp
                     }
                     if (string.Equals(pouTypeStr, "Folder", StringComparison.OrdinalIgnoreCase))
                     {
-                        var folderCreator = targetContainerObj as IScriptObject3 ?? GetExtension<IScriptObject3>(targetContainerObj);
-                        if (folderCreator == null) throw new InvalidOperationException($"Cannot create folder under '{targetContainerObj}'.");
-                        folderCreator.create_folder(leafName);
-                        var tree = targetContainerObj as IScriptTreeObject ?? GetExtension<IScriptTreeObject>(targetContainerObj);
-                        var matches = tree?.find(leafName, false);
-                        extObj = (matches != null && matches.Count > 0) ? matches[0] : null;
+                        extObj = CreateFolderUnderContainer(targetContainerObj, leafName);
                     }
                     else if (string.Equals(pouTypeStr, "Method", StringComparison.OrdinalIgnoreCase))
                     {
@@ -181,9 +178,12 @@ namespace CodesysMcp
                     else
                     {
                         var container = targetContainerObj as IScriptIecLanguageObjectContainer
-                                     ?? GetExtension<IScriptIecLanguageObjectContainer>(targetContainerObj)
-                                     ?? GetExtension<IScriptIecLanguageObjectContainer>(appExt)
+                                     ?? GetExtension<IScriptIecLanguageObjectContainer>(targetContainerObj);
+                        if (container == null && !isPouPoolTarget)
+                        {
+                            container = GetExtension<IScriptIecLanguageObjectContainer>(appExt)
                                      ?? GetExtension<IScriptIecLanguageObjectContainer>(projExt);
+                        }
                         if (container == null)
                         {
                             throw new InvalidOperationException("Could not resolve IScriptIecLanguageObjectContainer on target container, active application or project.");
@@ -244,36 +244,196 @@ namespace CodesysMcp
             });
         }
 
+        public static bool IsPouPoolRootPath(string path, out string subPath)
+        {
+            subPath = null;
+            if (string.IsNullOrWhiteSpace(path)) return false;
+
+            string normalized = path.Trim().Replace('\\', '/').Trim('/');
+            if (string.Equals(normalized, "POUs", StringComparison.OrdinalIgnoreCase))
+            {
+                subPath = string.Empty;
+                return true;
+            }
+            if (normalized.StartsWith("POUs/", StringComparison.OrdinalIgnoreCase) ||
+                normalized.StartsWith("POUs.", StringComparison.OrdinalIgnoreCase))
+            {
+                subPath = normalized.Substring(5).Trim('/', '.');
+                return true;
+            }
+            return false;
+        }
+
+        public static string NormalizeApplicationSubPath(string path, string activeAppName)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return string.Empty;
+
+            string normalized = path.Trim().Replace('\\', '/').Trim('/');
+            var prefixes = new List<string> { "Application" };
+            if (!string.IsNullOrWhiteSpace(activeAppName))
+            {
+                string trimmedApp = activeAppName.Trim();
+                if (!prefixes.Contains(trimmedApp, StringComparer.OrdinalIgnoreCase))
+                {
+                    prefixes.Add(trimmedApp);
+                }
+            }
+
+            foreach (var appPrefix in prefixes)
+            {
+                if (string.Equals(normalized, appPrefix, StringComparison.OrdinalIgnoreCase))
+                    return string.Empty;
+                if (normalized.StartsWith(appPrefix + "/", StringComparison.OrdinalIgnoreCase))
+                    return normalized.Substring(appPrefix.Length + 1).Trim('/');
+                if (normalized.StartsWith(appPrefix + ".", StringComparison.OrdinalIgnoreCase))
+                    return normalized.Substring(appPrefix.Length + 1).Trim('.', '/');
+            }
+
+            return normalized;
+        }
+
+        private static object FindDirectChild(object container, string childName, bool foldersOnly, bool preferTextual = false)
+        {
+            if (container == null || string.IsNullOrWhiteSpace(childName)) return null;
+            var tree = container as IScriptTreeObject ?? GetExtension<IScriptTreeObject>(container);
+            if (tree == null) return null;
+
+            var matches = tree.find(childName, false);
+            if (matches == null || matches.Count == 0) return null;
+
+            if (foldersOnly)
+            {
+                foreach (var match in matches)
+                {
+                    var sObj = GetExtension<IScriptObject>(match) ?? match as IScriptObject;
+                    if (sObj != null && sObj.is_folder)
+                    {
+                        return match;
+                    }
+                }
+                return null;
+            }
+
+            if (preferTextual)
+            {
+                foreach (var match in matches)
+                {
+                    var marker = GetExtension<IScriptTextualObjectMarker>(match);
+                    if (marker != null && (marker.has_textual_declaration || marker.has_textual_implementation))
+                    {
+                        return match;
+                    }
+                }
+            }
+
+            return matches[0];
+        }
+
+        internal static object FindObjectInPouPool(string subPath, bool foldersOnly = false)
+        {
+            var projExt = CodesysContext.PrimaryProjectExtended;
+            if (projExt == null || string.IsNullOrWhiteSpace(subPath)) return null;
+
+            var parts = subPath.Split(new[] { '/', '\\', '.' }, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 0) return null;
+
+            object current = projExt;
+            for (int i = 0; i < parts.Length; i++)
+            {
+                bool isLast = (i == parts.Length - 1);
+                object next;
+                if (!isLast)
+                {
+                    next = FindDirectChild(current, parts[i], foldersOnly: true)
+                        ?? FindDirectChild(current, parts[i], foldersOnly: false, preferTextual: true);
+                }
+                else
+                {
+                    next = FindDirectChild(current, parts[i], foldersOnly: foldersOnly, preferTextual: !foldersOnly);
+                }
+
+                if (next == null) return null;
+                current = next;
+            }
+
+            return current;
+        }
+
+        private static object CreateFolderUnderContainer(object targetParent, string folderName)
+        {
+            if (targetParent == null)
+                throw new InvalidOperationException("Target container for folder creation is null.");
+            if (string.IsNullOrWhiteSpace(folderName))
+                throw new ArgumentException("Parameter 'name' is required.");
+
+            string cleanName = folderName.Trim();
+            if (targetParent is IExtendedObject<IScriptProject> || targetParent is IScriptProject)
+            {
+                var proj6 = targetParent as IScriptProject6 ?? GetExtension<IScriptProject6>(targetParent);
+                if (proj6 == null)
+                {
+                    throw new InvalidOperationException($"Cannot create POUs-pool folder '{cleanName}': IScriptProject6 not available on project.");
+                }
+                proj6.create_folder(cleanName);
+                return FindDirectChild(targetParent, cleanName, foldersOnly: true);
+            }
+
+            var folderCreator = targetParent as IScriptObject3 ?? GetExtension<IScriptObject3>(targetParent);
+            if (folderCreator == null)
+            {
+                throw new InvalidOperationException($"Cannot create folder '{cleanName}' under '{targetParent}'.");
+            }
+            folderCreator.create_folder(cleanName);
+            return FindDirectChild(targetParent, cleanName, foldersOnly: true)
+                ?? FindDirectChild(targetParent, cleanName, foldersOnly: false);
+        }
+
         public static object EnsureFolderPath(string path)
         {
             if (string.IsNullOrWhiteSpace(path)) return null;
-            var parts = path.Split(new[] { '/', '.' }, StringSplitOptions.RemoveEmptyEntries);
             var projExt = CodesysContext.PrimaryProjectExtended;
             if (projExt == null) throw new InvalidOperationException("No active project open.");
-            var current = GetActiveApplicationObject(projExt.BaseObject) ?? projExt.BaseObject;
+
+            if (IsPouPoolRootPath(path, out string pouSubPath))
+            {
+                if (string.IsNullOrEmpty(pouSubPath)) return projExt;
+
+                var pouParts = pouSubPath.Split(new[] { '/', '\\', '.' }, StringSplitOptions.RemoveEmptyEntries);
+                object pouCurrent = projExt;
+                foreach (var part in pouParts)
+                {
+                    var next = FindDirectChild(pouCurrent, part, foldersOnly: true);
+                    if (next == null)
+                    {
+                        next = CreateFolderUnderContainer(pouCurrent, part);
+                    }
+                    if (next == null)
+                    {
+                        throw new InvalidOperationException($"Failed to resolve or create folder '{part}' in POUs pool path '{path}'.");
+                    }
+                    pouCurrent = next;
+                }
+                return pouCurrent;
+            }
+
+            var appObj = GetActiveApplicationObject(projExt.BaseObject);
+            string appName = (GetExtension<IScriptObject>(appObj) ?? appObj as IScriptObject)?.get_name();
+            string normalizedSub = NormalizeApplicationSubPath(path, appName);
+            object current = appObj ?? (object)projExt;
+            if (string.IsNullOrEmpty(normalizedSub)) return current;
+
+            var parts = normalizedSub.Split(new[] { '/', '\\', '.' }, StringSplitOptions.RemoveEmptyEntries);
             foreach (var part in parts)
             {
-                var tree = current as IScriptTreeObject ?? GetExtension<IScriptTreeObject>(current);
-                object next = null;
-                if (tree != null)
+                var next = FindDirectChild(current, part, foldersOnly: true)
+                        ?? FindDirectChild(current, part, foldersOnly: false);
+                if (next == null)
                 {
-                    var matches = tree.find(part, false);
-                    if (matches != null && matches.Count > 0)
-                    {
-                        next = matches[0];
-                    }
+                    next = CreateFolderUnderContainer(current, part);
                 }
                 if (next == null)
                 {
-                    var folderCreator = current as IScriptObject3 ?? GetExtension<IScriptObject3>(current);
-                    if (folderCreator == null)
-                    {
-                        throw new InvalidOperationException($"Cannot create folder '{part}' under object '{current}'.");
-                    }
-                    folderCreator.create_folder(part);
-                    tree = current as IScriptTreeObject ?? GetExtension<IScriptTreeObject>(current);
-                    var matches = tree?.find(part, false);
-                    next = (matches != null && matches.Count > 0) ? matches[0] : null;
+                    throw new InvalidOperationException($"Failed to resolve or create folder '{part}' in path '{path}'.");
                 }
                 current = next;
             }
@@ -293,18 +453,18 @@ namespace CodesysMcp
 
         public static object CreateFolder(string name, string parentPath = null)
         {
+            if (string.IsNullOrWhiteSpace(name))
+                throw new ArgumentException("Parameter 'name' is required.");
+
             return CodesysContext.RunOnPrimaryThread(() =>
             {
-                var targetParent = string.IsNullOrEmpty(parentPath)
-                    ? (GetActiveApplicationObject(CodesysContext.PrimaryProject) ?? CodesysContext.PrimaryProject)
+                var projExt = CodesysContext.PrimaryProjectExtended;
+                if (projExt == null) throw new InvalidOperationException("No active project open.");
+
+                var targetParent = string.IsNullOrWhiteSpace(parentPath)
+                    ? (GetActiveApplicationObject(projExt.BaseObject) ?? (object)projExt)
                     : EnsureFolderPath(parentPath);
-                var folderCreator = targetParent as IScriptObject3 ?? GetExtension<IScriptObject3>(targetParent);
-                if (folderCreator == null)
-                    throw new InvalidOperationException($"Cannot create folder under '{targetParent}'.");
-                folderCreator.create_folder(name);
-                var tree = targetParent as IScriptTreeObject ?? GetExtension<IScriptTreeObject>(targetParent);
-                var matches = tree?.find(name, false);
-                return (matches != null && matches.Count > 0) ? matches[0] : null;
+                return CreateFolderUnderContainer(targetParent, name.Trim());
             });
         }
 
@@ -313,9 +473,13 @@ namespace CodesysMcp
             "Device",
             "Plc Logic",
             "Application",
+            "POUs",
             "Task Configuration",
+            "Taskkonfiguration",
+            "Visualization Manager",
             "Library Manager",
-            "PLC Settings"
+            "PLC Settings",
+            "Project Settings"
         };
 
         public static bool IsValidIecIdentifier(string name)
@@ -360,6 +524,7 @@ namespace CodesysMcp
                 {
                     Directory.Delete(dirCandidate, true);
                 }
+                SourceMirrorHelper.RemoveIdeContentHash(relPath);
             }
             catch { }
         }
@@ -383,12 +548,30 @@ namespace CodesysMcp
 
             return CodesysContext.RunOnPrimaryThread(() =>
             {
+                var projExt = CodesysContext.PrimaryProjectExtended;
                 var proj = CodesysContext.PrimaryProject;
-                if (proj == null) throw new InvalidOperationException("No active project open.");
+                if (proj == null || projExt == null) throw new InvalidOperationException("No active project open.");
 
                 string cleanTarget = targetFolder.Trim();
-                object targetObj;
-                if (string.Equals(cleanTarget, "Application", StringComparison.OrdinalIgnoreCase))
+                bool moveToPouPoolRoot = false;
+                object targetObj = null;
+                if (IsPouPoolRootPath(cleanTarget, out string pouSubPath))
+                {
+                    if (string.IsNullOrEmpty(pouSubPath))
+                    {
+                        moveToPouPoolRoot = true;
+                    }
+                    else if (createFolderIfMissing)
+                    {
+                        targetObj = EnsureFolderPath(cleanTarget);
+                    }
+                    else
+                    {
+                        targetObj = FindObjectInPouPool(pouSubPath, foldersOnly: true);
+                        if (targetObj == null) throw new InvalidOperationException($"Target folder '{cleanTarget}' not found in POUs pool.");
+                    }
+                }
+                else if (string.Equals(cleanTarget, "Application", StringComparison.OrdinalIgnoreCase))
                 {
                     targetObj = GetActiveApplicationObject(proj);
                     if (targetObj == null) throw new InvalidOperationException("No active application found in project.");
@@ -403,12 +586,16 @@ namespace CodesysMcp
                     if (targetObj == null) throw new InvalidOperationException($"Target folder '{cleanTarget}' not found.");
                 }
 
-                var targetExt = targetObj as IExtendedObject<IScriptObject>;
-                var targetScriptObj = GetExtension<IScriptObject>(targetObj) ?? targetObj as IScriptObject;
-                if (targetExt == null || targetScriptObj == null)
-                    throw new InvalidOperationException($"Target '{cleanTarget}' cannot accept moved objects.");
+                IExtendedObject<IScriptObject> targetExt = null;
+                if (!moveToPouPoolRoot)
+                {
+                    targetExt = targetObj as IExtendedObject<IScriptObject>;
+                    var targetScriptObj = GetExtension<IScriptObject>(targetObj) ?? targetObj as IScriptObject;
+                    if (targetExt == null || targetScriptObj == null)
+                        throw new InvalidOperationException($"Target '{cleanTarget}' cannot accept moved objects.");
+                }
 
-                string targetRelPath = GetObjectRelativePath(targetObj) ?? cleanTarget;
+                string targetRelPath = moveToPouPoolRoot ? "POUs" : (GetObjectRelativePath(targetObj) ?? cleanTarget);
                 var result = new MovePouResult { targetFolder = targetRelPath };
 
                 foreach (var srcName in cleanNames)
@@ -436,21 +623,25 @@ namespace CodesysMcp
                         string oldRelPath = GetObjectRelativePath(srcObj);
                         item.oldPath = oldRelPath;
 
-                        bool isCyclic = IsCyclicMovePath(oldRelPath, targetRelPath);
-                        if (!isCyclic)
+                        bool isCyclic = false;
+                        if (!moveToPouPoolRoot)
                         {
-                            object cur = targetObj;
-                            int guard = 0;
-                            while (cur != null && guard++ < 64)
+                            isCyclic = IsCyclicMovePath(oldRelPath, targetRelPath);
+                            if (!isCyclic)
                             {
-                                var curScript = GetExtension<IScriptObject>(cur) ?? cur as IScriptObject;
-                                if (curScript == null) break;
-                                if (curScript.guid == srcScriptObj.guid)
+                                object cur = targetObj;
+                                int guard = 0;
+                                while (cur != null && guard++ < 64)
                                 {
-                                    isCyclic = true;
-                                    break;
+                                    var curScript = GetExtension<IScriptObject>(cur) ?? cur as IScriptObject;
+                                    if (curScript == null) break;
+                                    if (curScript.guid == srcScriptObj.guid)
+                                    {
+                                        isCyclic = true;
+                                        break;
+                                    }
+                                    cur = curScript.parent;
                                 }
-                                cur = curScript.parent;
                             }
                         }
 
@@ -461,7 +652,14 @@ namespace CodesysMcp
                             continue;
                         }
 
-                        srcScriptObj.move(targetExt, index);
+                        if (moveToPouPoolRoot)
+                        {
+                            srcScriptObj.move(projExt, index);
+                        }
+                        else
+                        {
+                            srcScriptObj.move(targetExt, index);
+                        }
 
                         string newRelPath = GetObjectRelativePath(srcObj);
                         item.newPath = newRelPath;

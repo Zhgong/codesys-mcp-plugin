@@ -736,10 +736,15 @@ namespace CodesysMcp
             var treeObj = proj as IScriptTreeObject ?? GetExtension<IScriptTreeObject>(CodesysContext.PrimaryProjectExtended);
             if (treeObj == null) return null;
             if (string.IsNullOrEmpty(name)) return null;
-            // Support dot or slash notation: e.g. "FB_Test_ForceSensor.Reset" or "Tests/Framework/FB_TestCase"
-            if (name.Contains(".") || name.Contains("/"))
+            if (IsPouPoolRootPath(name, out string pouSubPath))
             {
-                char sep = name.Contains("/") ? '/' : '.';
+                if (string.IsNullOrEmpty(pouSubPath)) return null;
+                return FindObjectInPouPool(pouSubPath, foldersOnly: false);
+            }
+            // Support dot, slash, or backslash notation: e.g. "FB_Test_ForceSensor.Reset" or "Tests/Framework/FB_TestCase"
+            if (name.Contains(".") || name.Contains("/") || name.Contains("\\"))
+            {
+                char sep = name.Contains("/") ? '/' : (name.Contains("\\") ? '\\' : '.');
                 var dotIdx = name.LastIndexOf(sep);
                 var parentName = name.Substring(0, dotIdx);
                 var childName = name.Substring(dotIdx + 1);

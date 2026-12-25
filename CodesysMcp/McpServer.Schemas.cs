@@ -291,7 +291,7 @@ namespace CodesysMcp
                         type = "object",
                         properties = new
                         {
-                            name = new { type = "string", description = "Name of the POU" },
+                            name = new { type = "string", description = "Name or path of the POU (e.g. 'FB_Foo', '<Folder>/FB_Foo', 'POUs/FB_Foo', or 'POUs/<Folder>/FB_Foo' for the project-level POUs pool)" },
                             declaration = new { type = "string", description = "Declaration code (VAR...END_VAR)" },
                             implementation = new { type = "string", description = "Implementation code (ST code)" },
                             type = new { type = "string", description = "Type of POU: Program, FunctionBlock, Function, Interface, Method, Property, Folder, DUT, Structure, Enumeration, or GVL" }
@@ -337,14 +337,14 @@ namespace CodesysMcp
                 new
                 {
                     name = "create_folder",
-                    description = "Create a folder under active application or target parent folder in CODESYS project tree.",
+                    description = "Create a folder under the active application, a target parent folder, or the project-level POUs pool ('POUs' / 'POUs/<Folder>').",
                     inputSchema = new
                     {
                         type = "object",
                         properties = new
                         {
                             name = new { type = "string", description = "Folder name" },
-                            parent = new { type = "string", description = "Parent folder or application path (optional)" }
+                            parent = new { type = "string", description = "Parent folder or root path (optional; supports 'POUs' for project-level POUs pool root, 'POUs/<Folder>', 'Application', or subfolder path)" }
                         },
                         required = new[] { "name" }
                     }
@@ -352,7 +352,7 @@ namespace CodesysMcp
                 new
                 {
                     name = "move_pou",
-                    description = "Move one or more POUs, DUTs, GVLs, or folders into a target folder in the CODESYS project tree (with automatic .st mirror sync and cyclic/root move guards).",
+                    description = "Move one or more POUs, DUTs, GVLs, or folders into a target folder under the active application or the project-level POUs pool ('POUs' / 'POUs/<Folder>'), with automatic .st mirror sync and cyclic/root move guards.",
                     inputSchema = new
                     {
                         type = "object",
@@ -360,7 +360,7 @@ namespace CodesysMcp
                         {
                             name = new { type = "string", description = "Single POU/object name to move (optional if 'names' is provided)" },
                             names = new { type = "array", items = new { type = "string" }, description = "List of POU/object names to move in batch (optional if 'name' is provided)" },
-                            target_folder = new { type = "string", description = "Destination folder name or path relative to active application (e.g. 'Motion', 'App/Drivers', or 'Application')" },
+                            target_folder = new { type = "string", description = "Destination folder or root path: 'POUs' (project-level POUs pool root), 'POUs/<Folder>', 'Application', 'Application/<Folder>', or '<Folder>' relative to active application" },
                             create_folder_if_missing = new { type = "boolean", description = "Auto-create target folder path if missing (default: true)" },
                             index = new { type = "integer", description = "Insertion index inside target folder (-1 to append, default: -1)" }
                         },
@@ -392,7 +392,7 @@ namespace CodesysMcp
                         properties = new
                         {
                             name = new { type = "string", description = "Interface name (e.g. 'ITF_TestCase')" },
-                            parent = new { type = "string", description = "Parent folder or application path (optional)" },
+                            parent = new { type = "string", description = "Parent folder or root path (optional; supports 'POUs', 'POUs/<Folder>', or active application folder path)" },
                             base_interfaces = new { type = "string", description = "Base interfaces to extend (optional)" }
                         },
                         required = new[] { "name" }
