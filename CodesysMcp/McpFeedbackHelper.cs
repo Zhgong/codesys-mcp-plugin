@@ -30,7 +30,11 @@ namespace CodesysMcp
                 { "read_variable", "read_variables(expressions=[\"...\"] )" },
                 { "list_pous", "get_project_tree(full=true)" },
                 { "get_status", "get_project_info()" },
-                { "status", "get_project_info()" }
+                { "status", "get_project_info()" },
+                { "set_webvisu_start_page", "configure_webvisu(start_visualization=\"...\")" },
+                { "get_webvisu_config", "configure_webvisu()" },
+                { "set_start_visualization", "configure_webvisu(start_visualization=\"...\")" },
+                { "get_webvisu_start_page", "configure_webvisu()" }
             };
 
         public static string SuggestClosestTool(string unknownTool, IEnumerable<string> registeredTools)

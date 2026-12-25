@@ -52,6 +52,7 @@ namespace CodesysMcp
         public int? lastCompileErrors { get; set; }
         public int? lastCompileWarnings { get; set; }
         public string activePipeName { get; set; }
+        public bool readOnlyMode { get; set; }
         public bool updateAvailable { get; set; }
         public string latestVersion { get; set; }
         public string releaseUrl { get; set; }
@@ -325,6 +326,7 @@ namespace CodesysMcp
                         lastCompileErrors = _lastCompileErrors,
                         lastCompileWarnings = _lastCompileWarnings,
                         activePipeName = pipeName,
+                        readOnlyMode = McpServer.IsReadOnlyMode(),
                         updateAvailable = upd != null && upd.updateAvailable,
                         latestVersion = upd?.latestVersion,
                         releaseUrl = upd?.releaseUrl,
@@ -367,6 +369,7 @@ namespace CodesysMcp
                     lastCompileErrors = _lastCompileErrors,
                     lastCompileWarnings = _lastCompileWarnings,
                     activePipeName = pipeName,
+                    readOnlyMode = McpServer.IsReadOnlyMode(),
                     updateAvailable = upd != null && upd.updateAvailable,
                     latestVersion = upd?.latestVersion,
                     releaseUrl = upd?.releaseUrl,

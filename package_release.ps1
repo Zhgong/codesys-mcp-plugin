@@ -21,6 +21,7 @@ Copy-Item (Join-Path $Root "start_codesys_ide_with_mcp.bat") $stageDir
 Copy-Item (Join-Path $Root "run_codesys_mcp.ps1") $stageDir
 Copy-Item (Join-Path $Root "launch_mcp.py") $stageDir
 Copy-Item (Join-Path $Root "README.md") $stageDir
+Copy-Item (Join-Path $Root "SECURITY.md") $stageDir
 Copy-Item (Join-Path $Root "CHANGELOG.md") $stageDir
 Copy-Item (Join-Path $Root "VERSION") $stageDir
 

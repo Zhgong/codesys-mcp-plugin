@@ -72,7 +72,8 @@ namespace CodesysMcp
             "plc_logout",
             "switch_codesys_instance",
             "setup_plc_logger",
-            "setup_device_logger"
+            "setup_device_logger",
+            "configure_webvisu"
         };
 
         public static ToolAnnotationInfo GetToolAnnotation(string toolName)
@@ -1194,6 +1195,23 @@ new
                             }
                         },
                         required = new[] { "visu_name" }
+                    }
+                },
+                new
+                {
+                    name = "configure_webvisu",
+                    description = "Read or update WebVisu (or TargetVisu) client settings such as StartVisualization, HtmFileName, and LoginVisualization via IObjectManager without manual IDE edits. Omit all setter arguments for a read-only inspection (also exposed read-only via list_visualizations).",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            webvisu_name = new { type = "string", description = "Optional WebVisu or TargetVisu object name (defaults to the project's first WebVisu object)." },
+                            start_visualization = new { type = "string", description = "Optional target Visualization name to set as StartVisu (start page)." },
+                            htm_file_name = new { type = "string", description = "Optional HTM start file base name without extension (e.g. 'webvisu')." },
+                            login_visualization = new { type = "string", description = "Optional LoginVisu visualization name (pass empty string '' to clear)." },
+                            validate_target = new { type = "boolean", description = "Validate that start_visualization exists in the active project before committing (default: true)." }
+                        }
                     }
                 },
                 new

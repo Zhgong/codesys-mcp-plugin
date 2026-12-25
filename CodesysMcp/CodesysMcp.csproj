@@ -38,6 +38,7 @@
     <Reference Include="System.Web.Extensions" />
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Xml" />
+    <Reference Include="System.Xml.Linq" />
     <Reference Include="Microsoft.CSharp" />
     <Reference Include="ScriptEngine3">
       <HintPath>C:\Program Files\CODESYS 3.5.20.50\CODESYS\Common\ScriptEngine3.dll</HintPath>
@@ -75,15 +76,22 @@
     <Compile Include="CodesysOperations.Mirror.cs" />
     <Compile Include="CodesysOperations.Pou.cs" />
     <Compile Include="CodesysOperations.SearchAndDiff.cs" />
+    <Compile Include="CodesysOperations.Visu.Controls.cs" />
+    <Compile Include="CodesysOperations.Visu.Core.cs" />
+    <Compile Include="CodesysOperations.Visu.Edit.cs" />
+    <Compile Include="CodesysOperations.Visu.Managers.cs" />
     <Compile Include="DeviceLogonWatchdog.cs" />
     <Compile Include="DiffHelper.cs" />
     <Compile Include="DiffViewerHelper.cs" />
+    <Compile Include="InstanceRegistry.cs" />
+    <Compile Include="McpFeedbackHelper.cs" />
     <Compile Include="McpServer.cs" />
     <Compile Include="McpServer.Schemas.cs" />
     <Compile Include="PlcTraceAndLoggerHelper.cs" />
     <Compile Include="PlcTraceAndLoggerHelper.Logger.cs" />
     <Compile Include="ServerBootstrap.cs" />
     <Compile Include="SourceMirrorHelper.cs" />
+    <Compile Include="UpdateCheckHelper.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />

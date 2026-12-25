@@ -15,6 +15,84 @@ namespace CodesysMcp
     {
         public const string DefaultPipeName = "codesys_mcp_pipe";
         public const int DefaultListenerConcurrency = 3;
+        public const string ReadOnlyEnvVar = "CODESYS_MCP_READONLY";
+
+        private static readonly HashSet<string> HiddenNonReadOnlyTools = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "diag_online",
+            "hot_reload_dll",
+            "sync_disk_to_project",
+            "open_diff_viewer"
+        };
+
+        private static HashSet<string> _cachedRegisteredTools;
+
+        public static bool ParseReadOnlyFlag(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return false;
+            string norm = value.Trim();
+            return string.Equals(norm, "1", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(norm, "true", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(norm, "yes", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(norm, "on", StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static bool IsReadOnlyMode()
+        {
+            return ParseReadOnlyFlag(Environment.GetEnvironmentVariable(ReadOnlyEnvVar));
+        }
+
+        private static bool IsKnownToolName(string toolName)
+        {
+            if (string.IsNullOrWhiteSpace(toolName)) return false;
+            if (HiddenNonReadOnlyTools.Contains(toolName)) return true;
+
+            var set = _cachedRegisteredTools;
+            if (set == null)
+            {
+                var names = GetRegisteredToolNames();
+                set = new HashSet<string>(names, StringComparer.OrdinalIgnoreCase);
+                _cachedRegisteredTools = set;
+            }
+            return set.Contains(toolName);
+        }
+
+        public static bool IsToolAllowedInReadOnlyMode(
+            string toolName,
+            Dictionary<string, object> args,
+            out string reason,
+            out List<string> hints)
+        {
+            reason = null;
+            hints = new List<string>();
+
+            var ann = GetToolAnnotation(toolName);
+            if (ann != null && ann.readOnlyHint)
+            {
+                if (string.Equals(toolName, "read_plc_logs", StringComparison.OrdinalIgnoreCase)
+                    && args != null
+                    && args.ContainsKey("clear_after_read")
+                    && args["clear_after_read"] != null)
+                {
+                    bool clearAfterRead = false;
+                    try { clearAfterRead = Convert.ToBoolean(args["clear_after_read"]); } catch { clearAfterRead = true; }
+                    if (clearAfterRead)
+                    {
+                        reason = "Tool 'read_plc_logs' with 'clear_after_read=true' is blocked because CODESYS MCP Server is running in read-only mode (CODESYS_MCP_READONLY=1).";
+                        hints.Add("Call read_plc_logs with clear_after_read=false to inspect PLC logs without clearing the PLC ring buffer.");
+                        hints.Add("To allow mutating operations, unset CODESYS_MCP_READONLY or set CODESYS_MCP_READONLY=0 in the CODESYS IDE process environment and restart CODESYS.");
+                        return false;
+                    }
+                }
+                return true;
+            }
+
+            string safeName = string.IsNullOrWhiteSpace(toolName) ? "<unknown>" : toolName;
+            reason = $"Tool '{safeName}' is blocked because CODESYS MCP Server is running in read-only mode (CODESYS_MCP_READONLY=1).";
+            hints.Add("Only tools annotated with readOnlyHint=true (e.g. get_project_info, get_project_tree, read_pou, search_code, read_variables) are permitted while read-only mode is active.");
+            hints.Add("To allow mutating operations, unset CODESYS_MCP_READONLY or set CODESYS_MCP_READONLY=0 in the CODESYS IDE process environment and restart CODESYS.");
+            return false;
+        }
         private readonly string _pipeName;
         private readonly JavaScriptSerializer _json;
         private readonly object _lifecycleLock = new object();
@@ -250,6 +328,10 @@ namespace CodesysMcp
             if (method == "initialize")
             {
                 var env = CodesysIdeUiHelper.GetIdeEnvironmentInfo();
+                bool readOnly = IsReadOnlyMode();
+                string readOnlyBanner = readOnly
+                    ? "[READ-ONLY MODE ACTIVE (CODESYS_MCP_READONLY=1): Mutating tools are blocked; only readOnlyHint=true inspection tools are permitted.]\n"
+                    : string.Empty;
                 return new
                 {
                     jsonrpc = "2.0",
@@ -267,16 +349,18 @@ namespace CodesysMcp
                             version = CodesysIdeUiHelper.GetServerVersion(),
                             ideVersion = env.ideVersion,
                             ideProfile = env.ideProfile,
-                            uiMode = env.uiMode
+                            uiMode = env.uiMode,
+                            readOnlyMode = readOnly
                         },
                         instructions =
-                            "CODESYS Native MCP Server (60 tools). Key capability groups & workflows:\n" +
+                            readOnlyBanner +
+                            "CODESYS Native MCP Server (61 tools). Key capability groups & workflows:\n" +
                             "1. Project & Instances: get_project_info, list_codesys_instances, switch_codesys_instance, create_project, open_project, save_project, close_project, get_project_tree, get_devices, get_pou_list, get_tasks.\n" +
                             "2. Code & Refactoring: read_pou, edit_pou (preferred for surgical block edits), write_pou (full replacement), create_pou, create_method, rename_pou, move_pou, delete_pou, search_code.\n" +
                             "3. Build & Diagnostics: compile_project, get_compiler_messages, get_ide_messages, get_ui_indicator_status, get_diagnostics_summary, export_log_snapshot.\n" +
                             "4. Online PLC & Testing: plc_login (mode=try_online_change|download, ensure_running=true), plc_logout, plc_control, get_online_status, read_variables, write_variable, write_struct, pulse_variable, wait_for_variable, force_variable.\n" +
                             "5. Trace & Waveforms: get_trace_info, add_trace_variable, control_trace, read_trace_data, analyze_trace.\n" +
-                            "6. Visualization (HMI): create_visualization (native controls: button, label, textfield, lamp, switches, bar_display, progress_bar, slider, meter/potentiometer/spin_control/combo_box/radio_button/frame/table/trend, vertex shapes line/polygon/polyline/bezier_curve via points=[[x,y],...], or raw VisuFb* names; auto-routes Colors/Color variables; supports frame_references & change_visu/open_dialog/close_dialog), edit_visualization (call without operations first for read-only id inventory, then add/update/delete; call plc_logout before editing Visu), inspect_visu_bindings.\n" +
+                            "6. Visualization (HMI): create_visualization (native controls: button, label, textfield, lamp, switches, bar_display, progress_bar, slider, meter/potentiometer/spin_control/combo_box/radio_button/frame/table/trend, vertex shapes line/polygon/polyline/bezier_curve via points=[[x,y],...], or raw VisuFb* names; auto-routes Colors/Color variables; supports frame_references & change_visu/open_dialog/close_dialog), edit_visualization (call without operations first for read-only id inventory, then add/update/delete; call plc_logout before editing Visu; emits non-blocking preventive warnings/hints for duplicate State variables.Invisible, empty VisuFbGroup, and unconfigured VisuFbWebBrowser), configure_webvisu (read/update WebVisu StartVisu/HtmFileName/LoginVisu; list_visualizations also exposes startVisualization read-only), inspect_visu_bindings.\n" +
                             "7. Mirror, Diff & Hot-Reload: Open projects are auto-mirrored one-way (CODESYS -> .st) into <project_dir>/.cds_mcp/src with git auto-commit on save (call get_project_info for mirrorDir; always edit via MCP tools, not .st files directly). Use get_diff, preview_diff, rollback_pou for safety, and reload_plugin for zero-restart DLL hot-reload."
                     }
                 };
@@ -299,11 +383,62 @@ namespace CodesysMcp
             {
                 string toolName = parameters != null && parameters.ContainsKey("name") ? parameters["name"]?.ToString() : null;
                 var arguments = parameters != null && parameters.ContainsKey("arguments") ? parameters["arguments"] as Dictionary<string, object> : new Dictionary<string, object>();
+                var safeArgs = arguments ?? new Dictionary<string, object>();
+
+                if (IsReadOnlyMode())
+                {
+                    if (string.IsNullOrWhiteSpace(toolName) || !IsKnownToolName(toolName))
+                    {
+                        string toolHint = McpFeedbackHelper.SuggestClosestTool(toolName, GetRegisteredToolNames());
+                        CodesysIdeUiHelper.UpdateStatus(McpServerStatus.Online);
+                        return new
+                        {
+                            jsonrpc = "2.0",
+                            id,
+                            result = new
+                            {
+                                content = new[]
+                                {
+                                    new { type = "text", text = $"Tool '{toolName}' is not recognized. Hint: {toolHint}" }
+                                },
+                                isError = true
+                            }
+                        };
+                    }
+
+                    if (!IsToolAllowedInReadOnlyMode(toolName, safeArgs, out string blockReason, out List<string> blockHints))
+                    {
+                        CodesysContext.LogToIde($"[BLOCKED] MCP Tool '{toolName}' rejected by CODESYS_MCP_READONLY mode");
+                        CodesysIdeUiHelper.UpdateStatus(McpServerStatus.Online);
+                        var blockedPayload = new
+                        {
+                            error = "read_only_mode",
+                            blocked = true,
+                            readOnlyMode = true,
+                            tool = toolName,
+                            message = blockReason,
+                            hints = McpFeedbackHelper.TrimHints(blockHints)
+                        };
+                        return new
+                        {
+                            jsonrpc = "2.0",
+                            id,
+                            result = new
+                            {
+                                content = new[]
+                                {
+                                    new { type = "text", text = _json.Serialize(blockedPayload) }
+                                },
+                                isError = true
+                            }
+                        };
+                    }
+                }
 
                 try
                 {
                     CodesysIdeUiHelper.UpdateStatus(McpServerStatus.Busy, toolName);
-                    var toolOutput = ExecuteTool(toolName, arguments ?? new Dictionary<string, object>());
+                    var toolOutput = ExecuteTool(toolName, safeArgs);
                     CodesysIdeUiHelper.UpdateStatus(McpServerStatus.Online);
                     return new
                     {
@@ -1204,6 +1339,14 @@ namespace CodesysMcp
                         frameForm = ffInfo,
                         stackDiag = CodesysOnlineHelper.EnsureExecutionStack()
                     };
+
+                case "configure_webvisu":
+                    string cwName = args.ContainsKey("webvisu_name") ? args["webvisu_name"]?.ToString() : null;
+                    string cwStart = args.ContainsKey("start_visualization") ? args["start_visualization"]?.ToString() : null;
+                    string cwHtm = args.ContainsKey("htm_file_name") ? args["htm_file_name"]?.ToString() : null;
+                    string cwLogin = args.ContainsKey("login_visualization") ? args["login_visualization"]?.ToString() : null;
+                    bool cwValidate = !args.ContainsKey("validate_target") || args["validate_target"] == null || Convert.ToBoolean(args["validate_target"]);
+                    return CodesysOperations.ConfigureWebVisu(cwName, cwStart, cwHtm, cwLogin, cwValidate);
 
                 case "reload_plugin":
                 case "hot_reload_dll":

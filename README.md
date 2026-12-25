@@ -67,8 +67,12 @@ codesys-mcp-plugin/
 │   ├── CodesysOperations.Compiler.cs    # Compilation & IDE message channel queries
 │   ├── CodesysOperations.SearchAndDiff.cs # Live-buffer search, diff generation, preview & rollback
 │   ├── CodesysOperations.Mirror.cs      # Adaptive IDE-to-.st mirror polling & Git commit hooks
+│   ├── CodesysOperations.Visu.Core.cs   # Visu DTOs, XML import/export, binding inspection & helpers
+│   ├── CodesysOperations.Visu.Controls.cs # 57-control native mapping, geometry, frame & XYChart config
+│   ├── CodesysOperations.Visu.Managers.cs # Alarm/Trend managers, companion TextList & WebVisu config
+│   ├── CodesysOperations.Visu.Edit.cs   # Native Visu create/edit & preventive diagnostics analyzer
 │   ├── McpServer.cs                     # Multi-instance Named Pipe JSON-RPC 2.0 protocol engine
-│   ├── McpServer.Schemas.cs             # Registered MCP tool definitions (48 tools) & dispatch schemas
+│   ├── McpServer.Schemas.cs             # Registered MCP tool definitions (61 tools) & dispatch schemas
 │   ├── CodesysEditorBufferHelper.cs     # Reflection reader for live unsaved ST/declaration editor buffers
 │   ├── SourceMirrorHelper.cs            # One-way .st serializer, SHA-256 diff guard & Git integration
 │   ├── CodesysOnlineHelper.cs           # Online PLC login, control & topology inspection
@@ -81,14 +85,14 @@ codesys-mcp-plugin/
 │   └── ServerBootstrap.cs               # Entry point & cross-assembly hot-reload handoff
 ├── CodesysMcpCli/
 │   └── Program.cs                       # Full-duplex stdin/stdout pipe forwarder & EOF drain engine
-├── CodesysMcpTests/                     # C# unit & real-DLL contract test suite (150 tests)
+├── CodesysMcpTests/                     # C# unit & real-DLL contract test suite (233 tests)
 ├── tests/
 │   ├── test_cli_protocol.py             # Mock Named Pipe CLI protocol, heartbeat & reconnect tests
 │   ├── test_codesys_e2e.py              # Live CODESYS MCP E2E integration suite
 │   └── test_live_ide_editor_sync.py     # Background Win32 GUI keystroke + live buffer + E2E runner
 ├── codesys_mcp_session.py               # Session bootstrapper (auto-detects GUI IDE vs --noUI mode)
-├── start_codesys_ide_with_mcp.bat       # 1-Click launcher for CODESYS IDE with auto-attached MCP
-├── run_codesys_mcp.ps1                  # PowerShell runner supporting both GUI and Headless modes
+├── start_codesys_ide_with_mcp.bat       # 1-Click launcher delegating to run_codesys_mcp.ps1
+├── run_codesys_mcp.ps1                  # Auto-detecting launcher (supports -Version, -ListVersions, -CreateDesktopShortcut, -NoUI)
 ├── launch_mcp.py                        # Python daemon launcher for headless environments
 ├── build.ps1                            # Automated Roslyn C# build script
 ├── run_tests.ps1                        # Automated build, C# unit tests & Python protocol test runner
@@ -103,9 +107,26 @@ codesys-mcp-plugin/
 You have **three seamless ways** to attach the MCP server to the CODESYS IDE:
 
 ### Method 1: Launch CODESYS IDE with MCP Attached (Recommended)
-Double-click [`start_codesys_ide_with_mcp.bat`](start_codesys_ide_with_mcp.bat), or edit your existing CODESYS desktop shortcut Target to:
+Double-click [`start_codesys_ide_with_mcp.bat`](start_codesys_ide_with_mcp.bat), which delegates to [`run_codesys_mcp.ps1`](run_codesys_mcp.ps1) to auto-detect installed CODESYS versions and profiles on your machine.
+
+> **Supported Versions:** Officially adapted & tested CODESYS host versions are **V3.5 SP20 (`3.5.20.x`)** and **V3.5 SP22 (`3.5.22.x`)**. Other `3.5.x` installations are auto-detected on a best-effort basis with a warning; when `-Version` is omitted, the launcher prefers the newest verified version (`3.5.22` > `3.5.20`).
+
+Common launcher commands:
+```powershell
+# List all detected CODESYS installations, profiles, and support status
+.\run_codesys_mcp.ps1 -ListVersions
+
+# Launch a specific version (accepts exact '3.5.20.50', prefix '3.5.20', or shorthand 'SP20')
+.\run_codesys_mcp.ps1 -Version 3.5.22
+.\run_codesys_mcp.ps1 -Version 3.5.20
+
+# Generate a ready-to-use desktop .bat launcher (BOM-free, start "" syntax)
+.\run_codesys_mcp.ps1 -Version 3.5.22 -CreateDesktopShortcut
+```
+
+Or edit your existing CODESYS desktop shortcut Target directly to:
 ```cmd
-"C:\Program Files\CODESYS 3.5.20.50\CODESYS\Common\CODESYS.exe" --profile="CODESYS V3.5 SP20 Patch 5" --runscript="C:\path\to\codesys-mcp-plugin\codesys_mcp_session.py"
+"C:\Program Files\CODESYS 3.5.22.20\CODESYS\Common\CODESYS.exe" --profile="CODESYS V3.5 SP22 Patch 2" --runscript="C:\path\to\codesys-mcp-plugin\codesys_mcp_session.py"
 ```
 - **What happens**: CODESYS IDE starts normally with full graphical UI. During startup, `CodesysMcp.dll` is loaded into memory, activates `\\.\pipe\codesys_mcp_pipe`, and finishes foreground script execution immediately.
 - The IDE message view will display:
@@ -181,6 +202,8 @@ This plugin incorporates a **three-tier safety architecture** providing silent, 
 * The plugin runs a background `DeviceLogonWatchdog` scanning the primary UI thread message loop during login execution.
 * If an unexpected Win32 modal dialog appears, the watchdog auto-fills credentials; if unhandled, it dispatches `IDCANCEL` within 1 second, **completely eliminating 30-second UI freezes and thread deadlocks**.
 
+For vulnerability reporting and read-only production hardening, see [SECURITY.md](SECURITY.md).
+
 ---
 
 ## ⚙️ Environment Variables & Configuration
@@ -196,10 +219,11 @@ This plugin incorporates a **three-tier safety architecture** providing silent, 
 | `CODESYS_MCP_INSTANCES_FILE` | `~/.codesys-mcp-plugin/instances.json` | Active multi-instance registry path (used by `--list-instances`, `list_codesys_instances`, and `switch_codesys_instance`) |
 | `CODESYS_MCP_PROJECT` | None | Absolute path to a `.project` file to open automatically on startup |
 | `CODESYS_MCP_MIRROR_DIR` | `<project_dir>\.cds_mcp\src` | Custom target directory for one-way `.st` source mirroring (`CODESYS -> .st`) |
+| `CODESYS_MCP_READONLY` | `0` (disabled) | Set to `1`/`true`/`yes`/`on` in the `CODESYS.exe` process environment to block all mutating tools (anything without `readOnlyHint=true`, plus `read_plc_logs` with `clear_after_read=true`) |
 
 ---
 
-## 🛠️ Supported MCP Tools (60 Tools)
+## 🛠️ Supported MCP Tools (61 Tools)
 
 ### 1. Project Management & Navigation
 | Tool Name | Arguments | Description |
@@ -294,12 +318,13 @@ This plugin incorporates a **three-tier safety architecture** providing silent, 
 ### 10. Visualization (Visu) Inspection & Authoring
 | Tool Name | Arguments | Description |
 | :--- | :--- | :--- |
-| `list_visualizations` | None | Lists all `Visualization`, `VisualizationManager`, `WebVisu`, `TargetVisu`, `GlobalTextList`, and `GlobalImagePool` objects. |
+| `list_visualizations` | None | Lists all `Visualization`, `VisualizationManager`, `WebVisu` (incl. `startVisualization` / `htmFileName`), `TargetVisu` (incl. `startVisualization`), `GlobalTextList`, and `GlobalImagePool` objects. |
 | `export_visu_xml` | `visu_name: string`, `output_path?: string`, `recursive?: bool` | Exports a Visu object to native `.export` XML (defaults to `recursive=true` for containers with children to prevent child drop). |
 | `inspect_visu_bindings` | `visu_name?: string`, `xml_path?: string` | Parses PLC variable bindings (`ToggleVariable`, `TextVariable`, `Member_*`) and static texts from native Visu XML (supports offline `xml_path`). |
 | `import_visu_xml` | `xml_path: string`, `parent?: string`, `overwrite?: bool` | Imports a native Visu `.export` XML file with automatic conflict resolution and zero modal popups. |
-| `create_visualization` | `visu_name: string`, `width?: int`, `height?: int`, `controls?: object[]`, `parent?: string`, `overwrite?: bool` | Declaratively creates a native `Visualization` with real CODESYS HMI controls (`Button`, `Lamp`, `Textfield`, `Switch`, `BarDisplay`, `ProgressBar`, `Checkbox`, `Slider`, `Meter`, `Potentiometer`, `SpinControl`, `ComboBox`, `ComboBoxArray`, `RadioButton`, `Frame`, `Table`, `Histogram`, `XYChart`, `Trend`, `RuntimeTrace`, `AlarmBanner`, `AlarmTable`), automatic project-level manager provisioning (`AlarmConfiguration` + `AlarmGroup` + companion `TextList` message text commit + `TrendRecordingManager`/`TrendRecordingObject` + `ElementPacketBundle`), `data_array` / `x_variable` / `y_variable` / `curves` / `task_name` / `trace_variables` / `alarm_expression` / `alarm_message` bindings, `frame_references`, multi-page/dialog actions (`change_visu`, `open_dialog`, `close_dialog`), and `Colors`/`Color variables` auto-routing. |
-| `edit_visualization` | `visu_name: string`, `operations?: object[]` | Incrementally inspects (read-only when `operations` omitted) or edits (`add`/`update`/`delete`) individual controls in an existing Visualization without full page rebuild, including replacing input actions cleanly via `InputConfigurationImpl.SetInputActions`. |
+| `create_visualization` | `visu_name: string`, `width?: int`, `height?: int`, `controls?: object[]`, `parent?: string`, `overwrite?: bool` | Declaratively creates a native `Visualization` with real CODESYS HMI controls (`Button`, `Lamp`, `Textfield`, `Switch`, `BarDisplay`, `ProgressBar`, `Checkbox`, `Slider`, `Meter`, `Potentiometer`, `SpinControl`, `ComboBox`, `ComboBoxArray`, `RadioButton`, `Frame`, `Table`, `Histogram`, `XYChart`, `Trend`, `RuntimeTrace`, `AlarmBanner`, `AlarmTable`), automatic project-level manager provisioning (`AlarmConfiguration` + `AlarmGroup` + companion `TextList` message text commit + `TrendRecordingManager`/`TrendRecordingObject` + `ElementPacketBundle`), `data_array` / `x_variable` / `y_variable` / `curves` / `task_name` / `trace_variables` / `alarm_expression` / `alarm_message` bindings, `frame_references`, multi-page/dialog actions (`change_visu`, `open_dialog`, `close_dialog`), `Colors`/`Color variables` auto-routing, and non-blocking preventive `warnings`/`hints` for duplicate `State variables.Invisible`, empty `VisuFbGroup`, and unconfigured `VisuFbWebBrowser`. |
+| `edit_visualization` | `visu_name: string`, `operations?: object[]` | Incrementally inspects (read-only when `operations` omitted) or edits (`add`/`update`/`delete`) individual controls in an existing Visualization without full page rebuild, replacing input actions cleanly via `InputConfigurationImpl.SetInputActions`, and reporting live non-blocking preventive `warnings`/`hints`. |
+| `configure_webvisu` | `webvisu_name?: string`, `start_visualization?: string`, `htm_file_name?: string`, `login_visualization?: string`, `validate_target?: bool` | Reads or updates `WebVisu` / `TargetVisu` client settings (`StartVisu`, `HtmFileName`, `LoginVisu`) via `IObjectManager` with target validation, readback verification, and online re-download hints when logged into a PLC. |
 
 ---
 
@@ -319,9 +344,9 @@ powershell -ExecutionPolicy Bypass -File run_tests.ps1
 
 ---
 
-## 📊 E2E Compatibility & Reliability Matrix (v1.11.1)
+## 📊 E2E Compatibility & Reliability Matrix (v1.12.0)
 
-In **v1.11.1**, we completed **full 57/57 (100%) real-PLC variable binding & SoftPLC/WebVisu runtime verification** (`#40`) across all native CODESYS Visu controls: every `VisuFb*` control now has an explicit PLC-bound test spec passing create/edit/compile (`0 warnings`, `0 compile errors`), compiles simultaneously in a single project (`0 errors`), runs on `CODESYS Control Win V3 x64` SoftPLC (`RUN`, `isException=False`), and **55/57** render cleanly live in multi-page headless WebVisu inspection (with documented runtime caveats for empty `VisuFbGroup` requiring child elements and unconfigured `VisuFbWebBrowser` requiring a target URL). Builds on **v1.11.0**, where native CODESYS Visu support reached **57/57 (100%) READY** (`0 NEEDS_CONFIG`, `0 FAIL` on `CODESYS 3.5.22.20`) with declarative **manager-backed controls** (`#34`: `alarm_banner`/`VisuFbElemAlarmBanner`, `alarm_table`/`VisuFbElemAlarmTable`, `runtime_trace`/`VisuFbElemRuntimeTrace`, and `trend`/`VisuFbElemTrend`). When placed via `create_visualization` or `edit_visualization`, the plugin automatically provisions `AlarmConfiguration` + `AlarmGroup` (with `DigitalObservation.Expression`, `SetAlarmClass`, and separate companion `TextList` `IMetaObject` commit so alarm messages render live in WebVisu), configures `ElementPacketBundle` (`ITraceMgrPacket` with `TaskName`, `TraceMgrVariables`, and `PacketFlags = Completet | Autostart`), and creates/updates matching `TrendRecordingManager` / `TrendRecordingObject` entries outside `begin_modify/end_modify` while pairing every `GetObjectToModify` with `SetObject` commit. Release tooling (`sync_to_public.ps1`) also gains `-TargetBranch` (defaulting to `master`). Verified by **221 C# unit & dual-version `3.5.20.50` / `3.5.22.20` real-DLL contract tests + 11 Python protocol tests** and live SoftPLC/WebVisu rendering. Builds on **v1.10.3** (`#35`: `Table`/`ComboBoxArray`/`Histogram`/`XYChart`, `ResolveDefaultXyYAxisName`, online session/dialog resilience), **v1.10.2** (GitHub Releases update check), **v1.10.1** (actionable `hints`, 60/60 MCP `annotations`, LOD-0 `get_project_info`), **v1.10.0** (`initialize.instructions`, native vertex shapes, raw `VisuFb*` passthrough), and **v1.9.0** (`edit_visualization`, `reload_plugin`, dialog navigation, `Colors` auto-routing) tracked across **8 functional categories**.
+In **v1.12.0**, we added **`SECURITY.md` & opt-in read-only mode** (`CODESYS_MCP_READONLY=1`, `#41`), **auto-detecting CODESYS launcher & desktop shortcut generator** (`run_codesys_mcp.ps1`, `#43`, officially tested on `3.5.20` & `3.5.22`), **modular Visu refactor** (`#45`: 4 cohesive `CodesysOperations.Visu.*.cs` partial files), and **`configure_webvisu` (Tool #61) + preventive Visu diagnostics** (`#42`). On `CODESYS 3.5.22.20` + `CODESYS Control Win V3 x64` SoftPLC, `configure_webvisu` was live-verified switching `StartVisu` (`VisuCounter` ↔ `VisuControlsShowcase`) with real `webvisu.cfg.json` updates, headless WebVisu rendering, online re-download hints, and `0` compile errors; all 3 preventive warnings (`[duplicate-invisible]`, `[empty-group]`, `[unconfigured-webbrowser]`) were verified on both `create_visualization` and live `edit_visualization` reads. Verified by **233 C# unit & dual-version `3.5.20.50` / `3.5.22.20` real-DLL contract tests + 19 Python tests**. Previously in **v1.11.1**, we completed **full 57/57 (100%) real-PLC variable binding & SoftPLC/WebVisu runtime verification** (`#40`) across all native CODESYS Visu controls: every `VisuFb*` control now has an explicit PLC-bound test spec passing create/edit/compile (`0 warnings`, `0 compile errors`), compiles simultaneously in a single project (`0 errors`), runs on `CODESYS Control Win V3 x64` SoftPLC (`RUN`, `isException=False`), and **55/57** render cleanly live in multi-page headless WebVisu inspection (with documented runtime caveats for empty `VisuFbGroup` requiring child elements and unconfigured `VisuFbWebBrowser` requiring a target URL). Builds on **v1.11.0**, where native CODESYS Visu support reached **57/57 (100%) READY** (`0 NEEDS_CONFIG`, `0 FAIL` on `CODESYS 3.5.22.20`) with declarative **manager-backed controls** (`#34`: `alarm_banner`/`VisuFbElemAlarmBanner`, `alarm_table`/`VisuFbElemAlarmTable`, `runtime_trace`/`VisuFbElemRuntimeTrace`, and `trend`/`VisuFbElemTrend`). When placed via `create_visualization` or `edit_visualization`, the plugin automatically provisions `AlarmConfiguration` + `AlarmGroup` (with `DigitalObservation.Expression`, `SetAlarmClass`, and separate companion `TextList` `IMetaObject` commit so alarm messages render live in WebVisu), configures `ElementPacketBundle` (`ITraceMgrPacket` with `TaskName`, `TraceMgrVariables`, and `PacketFlags = Completet | Autostart`), and creates/updates matching `TrendRecordingManager` / `TrendRecordingObject` entries outside `begin_modify/end_modify` while pairing every `GetObjectToModify` with `SetObject` commit. Release tooling (`sync_to_public.ps1`) also gains `-TargetBranch` (defaulting to `master`). Builds on **v1.10.3** (`#35`: `Table`/`ComboBoxArray`/`Histogram`/`XYChart`, `ResolveDefaultXyYAxisName`, online session/dialog resilience), **v1.10.2** (GitHub Releases update check), **v1.10.1** (actionable `hints`, 60/60 MCP `annotations`, LOD-0 `get_project_info`), **v1.10.0** (`initialize.instructions`, native vertex shapes, raw `VisuFb*` passthrough), and **v1.9.0** (`edit_visualization`, `reload_plugin`, dialog navigation, `Colors` auto-routing) tracked across **8 functional categories**.
 
 | Functional Category | Tools | `3.5.20.50` (`CODESYS V3.5 SP20 Patch 5`) | `3.5.22.20` (`CODESYS V3.5 SP22 Patch 2`) |
 | :--- | :---: | :---: | :---: |

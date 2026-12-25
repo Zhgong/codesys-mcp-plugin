@@ -1,0 +1,1360 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Xml.Linq;
+using _3S.CoDeSys.ScriptEngine;
+using _3S.CoDeSys.ScriptEngine.BasicFunctionality;
+
+namespace CodesysMcp
+{
+    public class VisuObjectInfo
+    {
+        public string name { get; set; }
+        public string kind { get; set; }
+        public string typeGuid { get; set; }
+        public string path { get; set; }
+        public string startVisualization { get; set; }
+        public string htmFileName { get; set; }
+    }
+
+    public class VisuListResult
+    {
+        public bool success { get; set; }
+        public int count { get; set; }
+        public List<VisuObjectInfo> visualizations { get; set; } = new List<VisuObjectInfo>();
+        public string message { get; set; }
+    }
+
+    public class VisuExportResult
+    {
+        public bool success { get; set; }
+        public string visuName { get; set; }
+        public string path { get; set; }
+        public long fileSizeBytes { get; set; }
+        public bool recursive { get; set; }
+        public int childCount { get; set; }
+        public string warning { get; set; }
+        public string message { get; set; }
+    }
+
+    public class VisuBindingItem
+    {
+        public string propertyName { get; set; }
+        public string expression { get; set; }
+        public string elementHint { get; set; }
+    }
+
+    public class VisuInspectResult
+    {
+        public bool success { get; set; }
+        public string visuName { get; set; }
+        public string xmlPath { get; set; }
+        public int elementCount { get; set; }
+        public int bindingCount { get; set; }
+        public List<string> uniqueVariables { get; set; } = new List<string>();
+        public List<VisuBindingItem> bindings { get; set; } = new List<VisuBindingItem>();
+        public List<string> staticTexts { get; set; } = new List<string>();
+        public string message { get; set; }
+    }
+
+    public class VisuXyCurveSpec
+    {
+        public string name { get; set; } = string.Empty;
+        public string xVariable { get; set; } = string.Empty;
+        public string yVariable { get; set; } = string.Empty;
+        public string axis { get; set; } = string.Empty;
+        public string baseType { get; set; } = "REAL";
+        public int? lowerBound { get; set; }
+        public int? upperBound { get; set; }
+    }
+
+    public class VisuControlSpec
+    {
+        public string type { get; set; } = "label"; // "button" | "toggle_button" | "label" | "textfield" | "display" | "lamp" | "push_switch" | "push_switch_led" | "rocker_switch" | "power_switch" | "rotary_switch" | "dip_switch" | "rectangle" | "rounded_rectangle" | "ellipse" | "bar_display" | "progress_bar" | "checkbox" | "slider" | "table" | "combo_box_array" | "xy_chart" | "histogram"
+        public string text { get; set; } = string.Empty;
+        public string variable { get; set; } = string.Empty;
+        public string dataArray { get; set; } = string.Empty;
+        public string xVariable { get; set; } = string.Empty;
+        public string yVariable { get; set; } = string.Empty;
+        public List<VisuXyCurveSpec> curves { get; set; } = null;
+        public string taskName { get; set; } = string.Empty;
+        public List<string> traceVariables { get; set; } = null;
+        public string alarmExpression { get; set; } = string.Empty;
+        public string alarmMessage { get; set; } = string.Empty;
+        public string action { get; set; } = string.Empty; // "toggle" | "tap" | "st_code" | "write_variable" | "change_visu" | "open_dialog" | "close_dialog" | "none"
+        public string stCode { get; set; } = string.Empty;
+        public string targetVisu { get; set; } = string.Empty;
+        public string dialogResult { get; set; } = string.Empty;
+        public bool? dialogModal { get; set; } = null;
+        public bool? dialogCentered { get; set; } = null;
+        public List<string> frameReferences { get; set; } = null;
+        public string toggleColorVariable { get; set; } = string.Empty;
+        public string fillColor { get; set; } = string.Empty;
+        public string frameColor { get; set; } = string.Empty;
+        public string alarmFillColor { get; set; } = string.Empty;
+        public string alarmFrameColor { get; set; } = string.Empty;
+        public Dictionary<string, object> properties { get; set; } = null;
+        public int x { get; set; } = 20;
+        public int y { get; set; } = 20;
+        public int width { get; set; } = 180;
+        public int height { get; set; } = 40;
+        public List<int[]> points { get; set; } = null;
+        public int fontSize { get; set; } = 12;
+    }
+
+    public class NativeVisuControlMapping
+    {
+        public string NormalizedType { get; set; }
+        public string EnumName { get; set; }
+        public string RepositoryTypeName { get; set; }
+        public string FallbackEnumName { get; set; }
+        public string DefaultAction { get; set; }
+        public bool UsesValueVariable { get; set; }
+    }
+
+    public class VisuCreateResult
+    {
+        public bool success { get; set; }
+        public string visuName { get; set; }
+        public int elementCount { get; set; }
+        public string creationMode { get; set; }
+        public string importResult { get; set; }
+        public int conflictsResolved { get; set; }
+        public string xmlPath { get; set; }
+        public List<string> warnings { get; set; } = new List<string>();
+        public List<string> hints { get; set; } = new List<string>();
+        public string message { get; set; }
+    }
+
+    public class VisuElementInfo
+    {
+        public int index { get; set; }
+        public int id { get; set; }
+        public string name { get; set; } = string.Empty;
+        public string type { get; set; } = string.Empty;
+        public int? x { get; set; }
+        public int? y { get; set; }
+        public int? width { get; set; }
+        public int? height { get; set; }
+        public List<int[]> points { get; set; }
+        public string text { get; set; } = string.Empty;
+    }
+
+    public class VisuElementPatch
+    {
+        public string op { get; set; } = string.Empty; // "add" | "update" | "delete"
+        public int? id { get; set; }
+        public string name { get; set; }
+        public int? index { get; set; }
+
+        public string type { get; set; }
+        public string text { get; set; }
+        public string variable { get; set; }
+        public string dataArray { get; set; }
+        public string xVariable { get; set; }
+        public string yVariable { get; set; }
+        public List<VisuXyCurveSpec> curves { get; set; }
+        public string taskName { get; set; }
+        public List<string> traceVariables { get; set; }
+        public string alarmExpression { get; set; }
+        public string alarmMessage { get; set; }
+        public string action { get; set; }
+        public string stCode { get; set; }
+        public string targetVisu { get; set; }
+        public string dialogResult { get; set; }
+        public bool? dialogModal { get; set; }
+        public bool? dialogCentered { get; set; }
+        public List<string> frameReferences { get; set; }
+        public string toggleColorVariable { get; set; }
+        public string fillColor { get; set; }
+        public string frameColor { get; set; }
+        public string alarmFillColor { get; set; }
+        public string alarmFrameColor { get; set; }
+        public Dictionary<string, object> properties { get; set; }
+        public int? x { get; set; }
+        public int? y { get; set; }
+        public int? width { get; set; }
+        public int? height { get; set; }
+        public List<int[]> points { get; set; }
+        public int? fontSize { get; set; }
+    }
+
+    public class VisuEditResult
+    {
+        public bool success { get; set; }
+        public string visuName { get; set; }
+        public int elementsBefore { get; set; }
+        public int elementsAfter { get; set; }
+        public int added { get; set; }
+        public int updated { get; set; }
+        public int deleted { get; set; }
+        public List<VisuElementInfo> elements { get; set; } = new List<VisuElementInfo>();
+        public List<string> warnings { get; set; } = new List<string>();
+        public List<string> hints { get; set; } = new List<string>();
+        public string message { get; set; }
+    }
+
+    public class VisuImportResult
+    {
+        public bool success { get; set; }
+        public string importResult { get; set; }
+        public int conflictsResolved { get; set; }
+        public int skippedCount { get; set; }
+        public string xmlPath { get; set; }
+        public string targetParent { get; set; }
+        public string message { get; set; }
+    }
+
+    public class WebVisuConfigResult
+    {
+        public bool success { get; set; }
+        public bool updated { get; set; }
+        public string webVisuName { get; set; }
+        public string webVisuKind { get; set; }
+        public string startVisualization { get; set; }
+        public string previousStartVisualization { get; set; }
+        public string htmFileName { get; set; }
+        public string loginVisualization { get; set; }
+        public int? updateRateMs { get; set; }
+        public bool? bestFit { get; set; }
+        public bool? mainStartHtm { get; set; }
+        public List<string> availableVisualizations { get; set; } = new List<string>();
+        public List<string> warnings { get; set; } = new List<string>();
+        public List<string> hints { get; set; } = new List<string>();
+        public string message { get; set; }
+    }
+
+    public class VisuElementDiagnosticSnapshot
+    {
+        public string label { get; set; } = string.Empty;
+        public string typeName { get; set; } = string.Empty;
+        public string repositoryTypeName { get; set; } = string.Empty;
+        public string invisibleExpression { get; set; } = string.Empty;
+        public int? nestedElementCount { get; set; }
+        public bool hasUrlConfigured { get; set; }
+    }
+
+    public static partial class CodesysOperations
+    {
+        private static readonly Dictionary<string, string> _visuTypeGuids = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            { "f18bec89-9fef-401d-9953-2f11739a6808", "Visualization" },
+            { "f18bec89-d4a5-40a1-9e58-9f56009d58f4", "Visualization" },
+            { "4d3fdb8f-ab50-4c35-9d3a-d4bb9bb9a628", "VisualizationManager" },
+            { "0fdbf158-1ae0-47d9-9269-cd84be308e9d", "WebVisu" },
+            { "bc63f5fa-d286-4786-994e-7b27e4f97bd5", "TargetVisu" },
+            { "63784cbb-9ba0-45e6-9d69-babf3f040511", "GlobalTextList" },
+            { "bb0b9044-714e-4614-ad3e-33cbdf34d16b", "GlobalImagePool" }
+        };
+
+        private static readonly Regex _qualifiedIecVarRegex = new Regex(
+            @"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+(\[[^\]]+\])?$",
+            RegexOptions.Compiled);
+
+        private const string VisuElementTypeGuid = "{f86c2928-8614-4cca-824b-e819ac4d58c4}";
+        private const string VisuMemberTypeGuid = "{c694e3a2-5c0b-4177-ab35-cb06bd5a6a02}";
+
+        private static readonly HashSet<string> _visuBindingPropNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Variable",
+            "TextVariable",
+            "ToggleVariable",
+            "TapVariable",
+            "Invisible",
+            "Deactivate",
+            "ColorVariable",
+            "DynamicText",
+            "Expr",
+            "InputVariable",
+            "StVariable",
+            "VariableName",
+            "OutputVariable",
+            "MinValue",
+            "MaxValue"
+        };
+
+        private static readonly HashSet<string> _visuStaticTextPropNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Text",
+            "DynamicText",
+            "Tooltip"
+        };
+
+        public static string ClassifyVisuTypeGuid(string typeGuid)
+        {
+            if (string.IsNullOrWhiteSpace(typeGuid)) return null;
+            string normalized = typeGuid.Trim().Trim('{', '}');
+            return _visuTypeGuids.TryGetValue(normalized, out string kind) ? kind : null;
+        }
+
+        private static bool LooksLikeIecVariableExpression(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return false;
+            string s = value.Trim();
+            if (s.Length == 0 || s.Length > 200) return false;
+            if (string.Equals(s, "TRUE", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(s, "FALSE", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(s, "NULL", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+            if (Guid.TryParse(s, out _)) return false;
+            if (double.TryParse(s, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out _))
+            {
+                return false;
+            }
+            return Regex.IsMatch(s, @"[A-Za-z_]");
+        }
+
+        public static VisuInspectResult ParseVisuExportXml(string xmlContent, string visuName = null, string xmlPath = null)
+        {
+            var result = new VisuInspectResult
+            {
+                visuName = visuName ?? string.Empty,
+                xmlPath = xmlPath ?? string.Empty
+            };
+
+            if (string.IsNullOrWhiteSpace(xmlContent))
+            {
+                result.success = false;
+                result.message = "XML content is empty.";
+                return result;
+            }
+
+            XDocument doc;
+            try
+            {
+                doc = XDocument.Parse(xmlContent);
+            }
+            catch (Exception ex)
+            {
+                result.success = false;
+                result.message = "Invalid Visu XML: " + ex.Message;
+                return result;
+            }
+
+            var uniqueVars = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var uniqueTexts = new HashSet<string>(StringComparer.Ordinal);
+            var bindingKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var elem in doc.Descendants())
+            {
+                var nAttr = elem.Attribute("n") ?? elem.Attribute("Name");
+                if (nAttr == null || string.IsNullOrWhiteSpace(nAttr.Value)) continue;
+                string propName = nAttr.Value.Trim();
+
+                string valText = elem.HasElements ? null : (elem.Value ?? string.Empty).Trim();
+                if (string.IsNullOrEmpty(valText)) continue;
+
+                string elemHint = string.Empty;
+                if (elem.Parent != null)
+                {
+                    var parentName = elem.Parent.Elements()
+                        .FirstOrDefault(x =>
+                        {
+                            var xa = x.Attribute("n") ?? x.Attribute("Name");
+                            if (xa == null) return false;
+                            return string.Equals(xa.Value, "Name", StringComparison.OrdinalIgnoreCase) ||
+                                   string.Equals(xa.Value, "ElementName", StringComparison.OrdinalIgnoreCase);
+                        });
+                    if (parentName != null && !parentName.HasElements)
+                    {
+                        elemHint = (parentName.Value ?? string.Empty).Trim();
+                    }
+                    else
+                    {
+                        var pa = elem.Parent.Attribute("n") ?? elem.Parent.Attribute("Name");
+                        if (pa != null) elemHint = pa.Value;
+                    }
+                }
+
+                if (_visuBindingPropNames.Contains(propName) && LooksLikeIecVariableExpression(valText))
+                {
+                    string dedupKey = propName + "|" + valText + "|" + elemHint;
+                    if (bindingKeys.Add(dedupKey))
+                    {
+                        result.bindings.Add(new VisuBindingItem
+                        {
+                            propertyName = propName,
+                            expression = valText,
+                            elementHint = elemHint
+                        });
+                    }
+                    uniqueVars.Add(valText);
+                }
+
+                if (_visuStaticTextPropNames.Contains(propName) &&
+                    valText.Length > 0 &&
+                    valText.Length <= 200 &&
+                    !Regex.IsMatch(valText, @"^%[-+0 #]*\d*(\.\d+)?[a-zA-Z]$") &&
+                    result.staticTexts.Count < 200 &&
+                    uniqueTexts.Add(valText))
+                {
+                    result.staticTexts.Add(valText);
+                }
+            }
+
+            // Parse native CODESYS VisualElementList entries (<Single Type="{f86c2928-8614-4cca-824b-e819ac4d58c4}">)
+            var visualElements = doc.Descendants()
+                .Where(e => string.Equals((string)e.Attribute("Type"), VisuElementTypeGuid, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            result.elementCount = visualElements.Count;
+
+            foreach (var ve in visualElements)
+            {
+                string elemId = ve.Elements()
+                    .FirstOrDefault(x => string.Equals((string)x.Attribute("Name"), "VisualElementIdentifier", StringComparison.OrdinalIgnoreCase))?.Value?.Trim() ?? string.Empty;
+                string elemName = ve.Elements()
+                    .FirstOrDefault(x => string.Equals((string)x.Attribute("Name"), "VisualElementName", StringComparison.OrdinalIgnoreCase))?.Value?.Trim() ?? string.Empty;
+                string elemHint = !string.IsNullOrEmpty(elemId) && !string.IsNullOrEmpty(elemName)
+                    ? $"{elemId} ({elemName})"
+                    : (!string.IsNullOrEmpty(elemId) ? elemId : elemName);
+
+                foreach (var member in ve.Descendants()
+                    .Where(m => string.Equals((string)m.Attribute("Type"), VisuMemberTypeGuid, StringComparison.OrdinalIgnoreCase)))
+                {
+                    string idStr = member.Elements()
+                        .FirstOrDefault(x => string.Equals((string)x.Attribute("Name"), "Id", StringComparison.OrdinalIgnoreCase))?.Value?.Trim();
+                    var valElem = member.Elements()
+                        .FirstOrDefault(x => string.Equals((string)x.Attribute("Name"), "Value", StringComparison.OrdinalIgnoreCase));
+                    if (valElem == null || valElem.HasElements) continue;
+                    if (!string.Equals((string)valElem.Attribute("Type"), "string", StringComparison.OrdinalIgnoreCase)) continue;
+
+                    string valText = (valElem.Value ?? string.Empty).Trim();
+                    if (string.IsNullOrEmpty(valText)) continue;
+                    if (valText.StartsWith("<", StringComparison.Ordinal) && valText.EndsWith(">", StringComparison.Ordinal)) continue;
+
+                    if (idStr == "390574330")
+                    {
+                        if (valText.Length <= 200 &&
+                            !Regex.IsMatch(valText, @"^%[-+0 #]*\d*(\.\d+)?[a-zA-Z]$") &&
+                            result.staticTexts.Count < 200 &&
+                            uniqueTexts.Add(valText))
+                        {
+                            result.staticTexts.Add(valText);
+                        }
+                        continue;
+                    }
+
+                    string mappedProp = null;
+                    if (idStr == "2477733581") mappedProp = "TextVariable";
+                    else if (idStr == "1186196937") mappedProp = "ToggleVariable";
+                    else if (idStr == "1999528970") mappedProp = "ToggleTapVariable";
+                    else if (_qualifiedIecVarRegex.IsMatch(valText)) mappedProp = "Member_" + (idStr ?? "unknown");
+
+                    if (mappedProp != null && LooksLikeIecVariableExpression(valText))
+                    {
+                        string dedupKey = mappedProp + "|" + valText + "|" + elemHint;
+                        if (bindingKeys.Add(dedupKey))
+                        {
+                            result.bindings.Add(new VisuBindingItem
+                            {
+                                propertyName = mappedProp,
+                                expression = valText,
+                                elementHint = elemHint
+                            });
+                        }
+                        uniqueVars.Add(valText);
+                    }
+                }
+
+                // Also extract IEC variable references from native STSnippet input actions (e.g. Buttons)
+                foreach (var stElem in ve.Descendants()
+                    .Where(x => string.Equals((string)x.Attribute("Name"), "STSnippet", StringComparison.OrdinalIgnoreCase)))
+                {
+                    string stText = (stElem.Value ?? string.Empty).Trim();
+                    if (string.IsNullOrEmpty(stText)) continue;
+                    foreach (Match m in Regex.Matches(stText, @"\b([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+)\b"))
+                    {
+                        string varExpr = m.Groups[1].Value;
+                        if (!LooksLikeIecVariableExpression(varExpr)) continue;
+                        string dedupKey = "STSnippet|" + varExpr + "|" + elemHint;
+                        if (bindingKeys.Add(dedupKey))
+                        {
+                            result.bindings.Add(new VisuBindingItem
+                            {
+                                propertyName = "STSnippet",
+                                expression = varExpr,
+                                elementHint = elemHint
+                            });
+                        }
+                        uniqueVars.Add(varExpr);
+                    }
+                }
+            }
+
+            result.uniqueVariables = uniqueVars.OrderBy(v => v, StringComparer.OrdinalIgnoreCase).ToList();
+            result.bindingCount = result.bindings.Count;
+            result.success = true;
+            result.message = $"Parsed {result.elementCount} element(s), {result.bindingCount} binding(s) ({result.uniqueVariables.Count} unique variable expression(s)) and {result.staticTexts.Count} text(s).";
+            return result;
+        }
+
+        public static string NormalizeVisuColorExpression(string colorSpec)
+        {
+            if (string.IsNullOrWhiteSpace(colorSpec)) return null;
+            string s = colorSpec.Trim();
+
+            var rgbMatch = Regex.Match(s, @"^rgb\s*\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$", RegexOptions.IgnoreCase);
+            if (rgbMatch.Success)
+            {
+                int r = Math.Max(0, Math.Min(255, int.Parse(rgbMatch.Groups[1].Value)));
+                int g = Math.Max(0, Math.Min(255, int.Parse(rgbMatch.Groups[2].Value)));
+                int b = Math.Max(0, Math.Min(255, int.Parse(rgbMatch.Groups[3].Value)));
+                return $"16#FF{r:X2}{g:X2}{b:X2}";
+            }
+
+            var rgbaMatch = Regex.Match(s, @"^rgba\s*\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$", RegexOptions.IgnoreCase);
+            if (rgbaMatch.Success)
+            {
+                int r = Math.Max(0, Math.Min(255, int.Parse(rgbaMatch.Groups[1].Value)));
+                int g = Math.Max(0, Math.Min(255, int.Parse(rgbaMatch.Groups[2].Value)));
+                int b = Math.Max(0, Math.Min(255, int.Parse(rgbaMatch.Groups[3].Value)));
+                int a = Math.Max(0, Math.Min(255, int.Parse(rgbaMatch.Groups[4].Value)));
+                return $"16#{a:X2}{r:X2}{g:X2}{b:X2}";
+            }
+
+            var hex6 = Regex.Match(s, @"^#([0-9a-fA-F]{6})$");
+            if (hex6.Success)
+            {
+                return "16#FF" + hex6.Groups[1].Value.ToUpperInvariant();
+            }
+
+            var hex8 = Regex.Match(s, @"^#([0-9a-fA-F]{8})$");
+            if (hex8.Success)
+            {
+                return "16#" + hex8.Groups[1].Value.ToUpperInvariant();
+            }
+
+            return s;
+        }
+
+        public static bool TryParseStaticVisuColor(string colorSpec, out System.Drawing.Color color)
+        {
+            color = System.Drawing.Color.Empty;
+            if (string.IsNullOrWhiteSpace(colorSpec)) return false;
+            string s = colorSpec.Trim();
+
+            var rgbMatch = Regex.Match(s, @"^rgb\s*\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$", RegexOptions.IgnoreCase);
+            if (rgbMatch.Success)
+            {
+                int r = Math.Max(0, Math.Min(255, int.Parse(rgbMatch.Groups[1].Value)));
+                int g = Math.Max(0, Math.Min(255, int.Parse(rgbMatch.Groups[2].Value)));
+                int b = Math.Max(0, Math.Min(255, int.Parse(rgbMatch.Groups[3].Value)));
+                color = System.Drawing.Color.FromArgb(255, r, g, b);
+                return true;
+            }
+
+            var rgbaMatch = Regex.Match(s, @"^rgba\s*\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$", RegexOptions.IgnoreCase);
+            if (rgbaMatch.Success)
+            {
+                int r = Math.Max(0, Math.Min(255, int.Parse(rgbaMatch.Groups[1].Value)));
+                int g = Math.Max(0, Math.Min(255, int.Parse(rgbaMatch.Groups[2].Value)));
+                int b = Math.Max(0, Math.Min(255, int.Parse(rgbaMatch.Groups[3].Value)));
+                int a = Math.Max(0, Math.Min(255, int.Parse(rgbaMatch.Groups[4].Value)));
+                color = System.Drawing.Color.FromArgb(a, r, g, b);
+                return true;
+            }
+
+            var hexMatch = Regex.Match(s, @"^(?:#|16#)([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$", RegexOptions.IgnoreCase);
+            if (hexMatch.Success)
+            {
+                string hex = hexMatch.Groups[1].Value;
+                if (hex.Length == 6) hex = "FF" + hex;
+                int a = Convert.ToInt32(hex.Substring(0, 2), 16);
+                int r = Convert.ToInt32(hex.Substring(2, 2), 16);
+                int g = Convert.ToInt32(hex.Substring(4, 2), 16);
+                int b = Convert.ToInt32(hex.Substring(6, 2), 16);
+                color = System.Drawing.Color.FromArgb(a, r, g, b);
+                return true;
+            }
+
+            return false;
+        }
+
+        private static void ApplyVisuColorProperty(object elem, string stateAndKind, string colorSpec, List<string> warnings, string label)
+        {
+            if (string.IsNullOrWhiteSpace(colorSpec)) return;
+            System.Drawing.Color staticColor;
+            if (TryParseStaticVisuColor(colorSpec, out staticColor))
+            {
+                // Prefer static Colors.* for offline WYSIWYG rendering
+                if (TrySetVisuProperty(elem, new[] { "Colors." + stateAndKind }, staticColor, null, null))
+                {
+                    return;
+                }
+                // Fallback to Color variables.* DWORD literal if static Colors.* is unsupported/rejected
+                string expr = NormalizeVisuColorExpression(colorSpec);
+                TrySetVisuProperty(elem, new[] { "Color variables." + stateAndKind }, expr, warnings, label);
+            }
+            else
+            {
+                // Dynamic PLC variable expression -> Color variables.*
+                TrySetVisuProperty(elem, new[] { "Color variables." + stateAndKind }, colorSpec.Trim(), warnings, label);
+            }
+        }
+
+        private static void CollectVisuNodes(IScriptTreeObject treeObj, string parentPath, List<VisuObjectInfo> list, object objMgr = null, int projectHandle = -1)
+        {
+            if (treeObj == null) return;
+            var children = treeObj.get_children(false);
+            if (children == null) return;
+
+            foreach (var child in children)
+            {
+                if (child == null) continue;
+                var obj = child.BaseObject;
+                if (obj == null) continue;
+                string name = obj.get_name();
+                if (string.IsNullOrWhiteSpace(name)) continue;
+
+                string relPath = string.IsNullOrEmpty(parentPath) ? name : (parentPath + "/" + name);
+                string typeGuid = obj.type.ToString();
+                string kind = ClassifyVisuTypeGuid(typeGuid);
+                if (kind != null)
+                {
+                    var info = new VisuObjectInfo
+                    {
+                        name = name,
+                        kind = kind,
+                        typeGuid = typeGuid,
+                        path = relPath
+                    };
+                    if (objMgr != null && projectHandle >= 0 &&
+                        (string.Equals(kind, "WebVisu", StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(kind, "TargetVisu", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        TryReadVisuClientSettings(objMgr, projectHandle, obj.guid, out string startVisu, out string htmFile);
+                        if (startVisu != null) info.startVisualization = startVisu;
+                        if (string.Equals(kind, "WebVisu", StringComparison.OrdinalIgnoreCase) && htmFile != null)
+                        {
+                            info.htmFileName = htmFile;
+                        }
+                    }
+                    list.Add(info);
+                }
+
+                var childTree = child as IScriptTreeObject ?? GetExtension<IScriptTreeObject>(child);
+                if (childTree != null)
+                {
+                    CollectVisuNodes(childTree, relPath, list, objMgr, projectHandle);
+                }
+            }
+        }
+
+        public static VisuListResult ListVisualizations()
+        {
+            return CodesysContext.RunOnPrimaryThread(() =>
+            {
+                var proj = CodesysContext.PrimaryProject;
+                if (proj == null) throw new InvalidOperationException("No active project open.");
+
+                var treeObj = proj as IScriptTreeObject ?? GetExtension<IScriptTreeObject>(CodesysContext.PrimaryProjectExtended);
+                var items = new List<VisuObjectInfo>();
+                object objMgr = null;
+                int projectHandle = -1;
+                try { objMgr = GetObjectMgr(out projectHandle, out _); } catch { }
+                if (treeObj != null)
+                {
+                    CollectVisuNodes(treeObj, string.Empty, items, objMgr, projectHandle);
+                }
+
+                return new VisuListResult
+                {
+                    success = true,
+                    count = items.Count,
+                    visualizations = items,
+                    message = $"Found {items.Count} visualization object(s)."
+                };
+            });
+        }
+
+        public static bool ResolveVisuExportRecursive(string typeGuid, bool hasChildren, bool? requestedRecursive)
+        {
+            if (requestedRecursive.HasValue) return requestedRecursive.Value;
+            if (hasChildren) return true;
+            return string.Equals(ClassifyVisuTypeGuid(typeGuid), "VisualizationManager", StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static VisuExportResult ExportVisuXml(string visuName, string outputPath = null, bool? recursive = null)
+        {
+            if (string.IsNullOrWhiteSpace(visuName))
+                throw new ArgumentException("Parameter 'visu_name' is required.");
+
+            return CodesysContext.RunOnPrimaryThread(() =>
+            {
+                var proj = CodesysContext.PrimaryProject;
+                if (proj == null) throw new InvalidOperationException("No active project open.");
+
+                var obj = FindObjectByName(visuName.Trim());
+                if (obj == null) throw new InvalidOperationException($"Visualization object '{visuName}' not found.");
+
+                var obj2 = obj as IScriptObject2 ?? GetExtension<IScriptObject2>(obj);
+                if (obj2 == null) throw new InvalidOperationException($"Object '{visuName}' does not implement IScriptObject2.export_native.");
+
+                var treeObj = obj as IScriptTreeObject ?? GetExtension<IScriptTreeObject>(obj);
+                int childCount = 0;
+                if (treeObj != null)
+                {
+                    var children = treeObj.get_children(false);
+                    if (children != null) childCount = children.Count();
+                }
+
+                var scriptObj = obj as IScriptObject ?? (obj as IExtendedObject<IScriptObject>)?.BaseObject;
+                string typeGuid = scriptObj != null ? scriptObj.type.ToString() : string.Empty;
+                bool effectiveRecursive = ResolveVisuExportRecursive(typeGuid, childCount > 0, recursive);
+                string warning = (!effectiveRecursive && childCount > 0)
+                    ? $"Object '{visuName.Trim()}' has {childCount} child object(s); exporting with recursive=false excludes children and re-importing with overwrite=true will drop them."
+                    : null;
+
+                string destPath = string.IsNullOrWhiteSpace(outputPath)
+                    ? Path.Combine(Path.GetTempPath(), "codesys_visu_exports", $"{visuName.Trim()}_{DateTime.UtcNow:yyyyMMdd_HHmmss_fff}.export")
+                    : outputPath.Trim();
+
+                string dir = Path.GetDirectoryName(destPath);
+                if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+                {
+                    Directory.CreateDirectory(dir);
+                }
+
+                obj2.export_native(destPath, effectiveRecursive, null, null);
+                if (!File.Exists(destPath))
+                    throw new IOException($"Native export did not produce output file: {destPath}");
+
+                var fi = new FileInfo(destPath);
+                return new VisuExportResult
+                {
+                    success = true,
+                    visuName = visuName.Trim(),
+                    path = destPath,
+                    fileSizeBytes = fi.Length,
+                    recursive = effectiveRecursive,
+                    childCount = childCount,
+                    warning = warning,
+                    message = $"Exported '{visuName.Trim()}' to '{destPath}' ({fi.Length} bytes, recursive={effectiveRecursive}, childCount={childCount})."
+                };
+            });
+        }
+
+        public static VisuInspectResult InspectVisuBindings(string visuName = null, string xmlPath = null)
+        {
+            if (!string.IsNullOrWhiteSpace(xmlPath))
+            {
+                string path = xmlPath.Trim();
+                if (!File.Exists(path))
+                    throw new FileNotFoundException("Visu XML file not found: " + path);
+                string xml = File.ReadAllText(path, Encoding.UTF8);
+                return ParseVisuExportXml(xml, visuName ?? Path.GetFileNameWithoutExtension(path), path);
+            }
+
+            if (string.IsNullOrWhiteSpace(visuName))
+                throw new ArgumentException("Either 'visu_name' or 'xml_path' is required.");
+
+            var exportRes = ExportVisuXml(visuName.Trim(), null, false);
+            try
+            {
+                string xml = File.ReadAllText(exportRes.path, Encoding.UTF8);
+                return ParseVisuExportXml(xml, visuName.Trim(), exportRes.path);
+            }
+            finally
+            {
+                try
+                {
+                    if (File.Exists(exportRes.path)) File.Delete(exportRes.path);
+                }
+                catch { }
+            }
+        }
+
+        private sealed class McpNativeImportHandler : INativeImportHandler
+        {
+            private readonly bool _overwrite;
+            public int ConflictCount { get; private set; }
+            public int SkippedCount { get; private set; }
+            public Exception LastException { get; private set; }
+
+            public McpNativeImportHandler(bool overwrite)
+            {
+                _overwrite = overwrite;
+            }
+
+            public NativeImportResolve conflict(string name, IExtendedObject<IScriptObject> existingObject, Guid newguid)
+            {
+                ConflictCount++;
+                return _overwrite ? NativeImportResolve.replace : NativeImportResolve.skip;
+            }
+
+            public void progress(string name, IExtendedObject<IScriptObject> pastedObject, Exception exception)
+            {
+                if (exception != null)
+                {
+                    LastException = exception;
+                }
+            }
+
+            public void skipped(IList<object> name)
+            {
+                SkippedCount += (name != null ? name.Count : 1);
+            }
+        }
+
+        public static VisuImportResult ImportVisuXml(string xmlPath, string parentPath = null, bool overwrite = true)
+        {
+            if (string.IsNullOrWhiteSpace(xmlPath))
+                throw new ArgumentException("Parameter 'xml_path' is required.");
+
+            string path = xmlPath.Trim();
+            if (!File.Exists(path))
+                throw new FileNotFoundException("Visu XML file not found: " + path);
+
+            // Validate XML well-formedness before invoking native import
+            XDocument.Load(path);
+
+            return CodesysContext.RunOnPrimaryThread(() =>
+            {
+                var proj = CodesysContext.PrimaryProject;
+                if (proj == null) throw new InvalidOperationException("No active project open.");
+
+                object targetObj = string.IsNullOrWhiteSpace(parentPath)
+                    ? (GetActiveApplicationObject(proj) ?? proj)
+                    : (FindObjectByName(parentPath.Trim()) ?? EnsureFolderPath(parentPath.Trim()));
+
+                var targetObj2 = targetObj as IScriptObject2 ?? GetExtension<IScriptObject2>(targetObj);
+                if (targetObj2 == null)
+                    throw new InvalidOperationException($"Target container '{parentPath ?? "Application"}' does not implement IScriptObject2.import_native.");
+
+                var handler = new McpNativeImportHandler(overwrite);
+                NativeImportResult importRes = targetObj2.import_native(path, null, handler);
+                bool ok = importRes == NativeImportResult.ok ||
+                          importRes == NativeImportResult.no_changes ||
+                          (!overwrite && importRes == NativeImportResult.skipped);
+
+                string errSuffix = handler.LastException != null ? $" Error: {handler.LastException.Message}" : string.Empty;
+                return new VisuImportResult
+                {
+                    success = ok,
+                    importResult = importRes.ToString(),
+                    conflictsResolved = handler.ConflictCount,
+                    skippedCount = handler.SkippedCount,
+                    xmlPath = path,
+                    targetParent = parentPath ?? "Application",
+                    message = $"import_native returned '{importRes}' for '{path}' (conflictsResolved={handler.ConflictCount}, skipped={handler.SkippedCount}).{errSuffix}"
+                };
+            });
+        }
+
+        private static string XmlEsc(string s)
+        {
+            return System.Security.SecurityElement.Escape(s ?? string.Empty) ?? string.Empty;
+        }
+
+        public static string BuildNativeVisuXml(string visuName, int width, int height, IList<VisuControlSpec> controls)
+        {
+            if (string.IsNullOrWhiteSpace(visuName))
+                throw new ArgumentException("Parameter 'visu_name' is required.");
+
+            string safeName = XmlEsc(visuName.Trim());
+            int canvasW = width > 0 ? width : 800;
+            int canvasH = height > 0 ? height : 600;
+            var list = controls ?? new List<VisuControlSpec>();
+
+            string visuGuid = Guid.NewGuid().ToString();
+            string parentAppGuid = Guid.NewGuid().ToString();
+            string ts = DateTime.UtcNow.Ticks.ToString();
+
+            var sb = new StringBuilder();
+            sb.AppendLine("<ExportFile>");
+            sb.AppendLine("  <StructuredView Guid=\"{d9b2b2cc-ea99-4c3b-aa42-1e5c49e65b84}\">");
+            sb.AppendLine("<Single xml:space=\"preserve\" Type=\"{3daac5e4-660e-42e4-9cea-3711b98bfb63}\" Method=\"IArchivable\">");
+            sb.AppendLine("  <Null Name=\"Profile\" />");
+            sb.AppendLine("  <List2 Name=\"EntryList\">");
+            sb.AppendLine("    <Single Type=\"{6198ad31-4b98-445c-927f-3258a0e82fe3}\" Method=\"IArchivable\">");
+            sb.AppendLine("      <Single Name=\"IsRoot\" Type=\"bool\">True</Single>");
+            sb.AppendLine("      <Single Name=\"MetaObject\" Type=\"{81297157-7ec9-45ce-845e-84cab2b88ade}\" Method=\"IArchivable\">");
+            sb.AppendLine($"        <Single Name=\"Guid\" Type=\"System.Guid\">{visuGuid}</Single>");
+            sb.AppendLine($"        <Single Name=\"ParentGuid\" Type=\"System.Guid\">{parentAppGuid}</Single>");
+            sb.AppendLine($"        <Single Name=\"Name\" Type=\"string\">{safeName}</Single>");
+            sb.AppendLine("        <Dictionary Type=\"{2c41fa04-1834-41c1-816e-303c7aa2c05b}\" Name=\"Properties\">");
+            sb.AppendLine("          <Entry>");
+            sb.AppendLine("            <Key><Single Type=\"System.Guid\">477d844b-9b2a-407e-90a4-d36fd6dde2fc</Single></Key>");
+            sb.AppendLine("            <Value>");
+            sb.AppendLine("              <Single Type=\"{477d844b-9b2a-407e-90a4-d36fd6dde2fc}\" Method=\"IArchivable\">");
+            sb.AppendLine("                <Single Name=\"VisuUsageType\" Type=\"int\">0</Single>");
+            sb.AppendLine($"                <Single Name=\"SizeX\" Type=\"int\">{canvasW}</Single>");
+            sb.AppendLine($"                <Single Name=\"SizeY\" Type=\"int\">{canvasH}</Single>");
+            sb.AppendLine("                <Single Name=\"IsStartVisu\" Type=\"bool\">False</Single>");
+            sb.AppendLine("                <Single Name=\"VisuSizeMode\" Type=\"{34718b76-91f6-43de-8c65-b77e0b1ee621}\">AutoDetect</Single>");
+            sb.AppendLine("                <Single Name=\"Internal\" Type=\"bool\">False</Single>");
+            sb.AppendLine("                <Single Name=\"DialogIsOpaque\" Type=\"bool\">False</Single>");
+            sb.AppendLine("                <Single Name=\"DialogIsOpaqueIsSet\" Type=\"bool\">False</Single>");
+            sb.AppendLine("                <Single Name=\"UseParentSizeProperties\" Type=\"bool\">True</Single>");
+            sb.AppendLine("                <Null Name=\"ToolboxCategory\" />");
+            sb.AppendLine("                <Null Name=\"ToolboxImageId\" />");
+            sb.AppendLine("                <Single Name=\"IsCustomCategory\" Type=\"bool\">False</Single>");
+            sb.AppendLine("              </Single>");
+            sb.AppendLine("            </Value>");
+            sb.AppendLine("          </Entry>");
+            sb.AppendLine("        </Dictionary>");
+            sb.AppendLine("        <Single Name=\"TypeGuid\" Type=\"System.Guid\">f18bec89-9fef-401d-9953-2f11739a6808</Single>");
+            sb.AppendLine("        <Null Name=\"EmbeddedTypeGuids\" />");
+            sb.AppendLine($"        <Single Name=\"Timestamp\" Type=\"long\">{ts}</Single>");
+            sb.AppendLine("      </Single>");
+            sb.AppendLine("      <Single Name=\"Object\" Type=\"{f18bec89-9fef-401d-9953-2f11739a6808}\" Method=\"IArchivable\">");
+            sb.AppendLine("        <Null Name=\"LastVisuLanguageModelEntry\" />");
+            sb.AppendLine($"        <Single Name=\"UniqueIdGenerator\" Type=\"string\">{list.Count + 10}</Single>");
+            sb.AppendLine("        <Single Name=\"VisualElemList\" Type=\"{f285c9a3-7019-446b-b98c-ccec3a0af8fa}\" Method=\"IArchivable\">");
+            sb.AppendLine("          <List Name=\"VisualElementList\" Type=\"{ef9d0b20-c96e-48db-b361-2ded4063150e}\">");
+
+            for (int i = 0; i < list.Count; i++)
+            {
+                var ctrl = list[i] ?? new VisuControlSpec();
+                string ctype = (ctrl.type ?? "label").Trim().ToLowerInvariant();
+                int elemId = i + 1;
+                string ident = $"GenElemInst_{elemId}";
+                int w = ctrl.width > 0 ? ctrl.width : 180;
+                int h = ctrl.height > 0 ? ctrl.height : 40;
+                int cx = ctrl.x + w / 2;
+                int cy = ctrl.y + h / 2;
+                int fontSz = ctrl.fontSize > 0 ? ctrl.fontSize : 12;
+                string textVal = XmlEsc(ctrl.text ?? string.Empty);
+                string varVal = XmlEsc(ctrl.variable ?? string.Empty);
+                bool isToggle = (ctype == "toggle_button" || ctype == "button") && !string.IsNullOrWhiteSpace(ctrl.variable);
+                bool isDisplay = (ctype == "display" || ctype == "textfield" || ctype == "text_field") && !string.IsNullOrWhiteSpace(ctrl.variable);
+                int fillColor = isToggle ? -2565928 : (isDisplay ? -986896 : -1); // light gray button, off-white display, white label
+
+                sb.AppendLine("            <Single Type=\"{f86c2928-8614-4cca-824b-e819ac4d58c4}\" Method=\"IArchivable\">");
+                if (isToggle)
+                {
+                    sb.AppendLine("              <Array Name=\"ConfiguredComplexInputs\" Type=\"{1de566f6-72a7-494c-9353-9a418172c96e}\">");
+                    sb.AppendLine("                <Single Type=\"{1de566f6-72a7-494c-9353-9a418172c96e}\" Method=\"IArchivable\">");
+                    sb.AppendLine("                  <Null Name=\"DescriptionTree\" />");
+                    sb.AppendLine("                  <Single Name=\"VisualElemMemberList\" Type=\"{17e26cd1-bb9b-47fe-a3d5-18fcd63b9c96}\" Method=\"IArchivable\">");
+                    sb.AppendLine("                    <List Name=\"VisualElemMemberList\" Type=\"{a4b83bea-3742-489c-9fe8-d96d68dba7ab}\">");
+                    sb.AppendLine("                      <Single Type=\"{c694e3a2-5c0b-4177-ab35-cb06bd5a6a02}\" Method=\"IArchivable\">");
+                    sb.AppendLine("                        <Single Name=\"Id\" Type=\"long\">1186196937</Single>");
+                    sb.AppendLine($"                        <Single Name=\"Value\" Type=\"string\">{varVal}</Single>");
+                    sb.AppendLine("                      </Single>");
+                    sb.AppendLine("                    </List>");
+                    sb.AppendLine("                  </Single>");
+                    sb.AppendLine("                  <Single Name=\"SignatureName\" Type=\"string\">Visu_ToggleInput</Single>");
+                    sb.AppendLine("                  <Single Name=\"Name\" Type=\"string\">Toggle</Single>");
+                    sb.AppendLine("                  <Single Name=\"Description\" Type=\"string\">Configure the toggling of a Boolean variable</Single>");
+                    sb.AppendLine("                </Single>");
+                    sb.AppendLine("              </Array>");
+                }
+                else
+                {
+                    sb.AppendLine("              <Array Name=\"ConfiguredComplexInputs\" Type=\"{1de566f6-72a7-494c-9353-9a418172c96e}\" />");
+                }
+
+                sb.AppendLine("              <List Name=\"Elements\" Type=\"System.Collections.ArrayList\" />");
+                sb.AppendLine("              <Null Name=\"VisualElementDescription\" />");
+                sb.AppendLine("              <Single Name=\"VisualElemMemberList\" Type=\"{17e26cd1-bb9b-47fe-a3d5-18fcd63b9c96}\" Method=\"IArchivable\">");
+                sb.AppendLine("                <List Name=\"VisualElemMemberList\" Type=\"{a4b83bea-3742-489c-9fe8-d96d68dba7ab}\">");
+
+                Action<long, string, string> addMember = (id, typeName, val) =>
+                {
+                    sb.AppendLine("                  <Single Type=\"{c694e3a2-5c0b-4177-ab35-cb06bd5a6a02}\" Method=\"IArchivable\">");
+                    sb.AppendLine($"                    <Single Name=\"Id\" Type=\"long\">{id}</Single>");
+                    sb.AppendLine($"                    <Single Name=\"Value\" Type=\"{typeName}\">{val}</Single>");
+                    sb.AppendLine("                  </Single>");
+                };
+
+                addMember(571893170, "string", string.Empty);
+                addMember(1225741287, "string", "VISU_ST_STYLE");
+                addMember(1869484343, "short", "5");
+
+                sb.AppendLine("                  <Single Type=\"{c694e3a2-5c0b-4177-ab35-cb06bd5a6a02}\" Method=\"IArchivable\">");
+                sb.AppendLine("                    <Single Name=\"Id\" Type=\"long\">494569607</Single>");
+                sb.AppendLine("                    <List Name=\"Value\" Type=\"System.Collections.ArrayList\">");
+                sb.AppendLine("                      <Single Type=\"{fa491db2-51ff-4bc1-9cd0-ce8c94ff6216}\" Method=\"IArchivable\">");
+                sb.AppendLine("                        <Single Name=\"Color\" Type=\"int\">-16777216</Single>");
+                sb.AppendLine("                        <Single Name=\"CanonicalName\" Type=\"string\">BasicElement-Frame-Color</Single>");
+                sb.AppendLine("                      </Single>");
+                sb.AppendLine("                    </List>");
+                sb.AppendLine("                  </Single>");
+
+                sb.AppendLine("                  <Single Type=\"{c694e3a2-5c0b-4177-ab35-cb06bd5a6a02}\" Method=\"IArchivable\">");
+                sb.AppendLine("                    <Single Name=\"Id\" Type=\"long\">2812299069</Single>");
+                sb.AppendLine("                    <List Name=\"Value\" Type=\"System.Collections.ArrayList\">");
+                sb.AppendLine("                      <Single Type=\"{fa491db2-51ff-4bc1-9cd0-ce8c94ff6216}\" Method=\"IArchivable\">");
+                sb.AppendLine($"                        <Single Name=\"Color\" Type=\"int\">{fillColor}</Single>");
+                sb.AppendLine("                        <Single Name=\"CanonicalName\" Type=\"string\">BasicElement-Fill-Color</Single>");
+                sb.AppendLine("                      </Single>");
+                sb.AppendLine("                    </List>");
+                sb.AppendLine("                  </Single>");
+
+                sb.AppendLine("                  <Single Type=\"{c694e3a2-5c0b-4177-ab35-cb06bd5a6a02}\" Method=\"IArchivable\">");
+                sb.AppendLine("                    <Single Name=\"Id\" Type=\"long\">135947015</Single>");
+                sb.AppendLine("                    <List Name=\"Value\" Type=\"System.Collections.ArrayList\">");
+                sb.AppendLine("                      <Single Type=\"{fa491db2-51ff-4bc1-9cd0-ce8c94ff6216}\" Method=\"IArchivable\">");
+                sb.AppendLine("                        <Single Name=\"Color\" Type=\"int\">-65536</Single>");
+                sb.AppendLine("                        <Single Name=\"CanonicalName\" Type=\"string\">BasicElement-Alarm-Frame-Color</Single>");
+                sb.AppendLine("                      </Single>");
+                sb.AppendLine("                    </List>");
+                sb.AppendLine("                  </Single>");
+
+                sb.AppendLine("                  <Single Type=\"{c694e3a2-5c0b-4177-ab35-cb06bd5a6a02}\" Method=\"IArchivable\">");
+                sb.AppendLine("                    <Single Name=\"Id\" Type=\"long\">493260384</Single>");
+                sb.AppendLine("                    <List Name=\"Value\" Type=\"System.Collections.ArrayList\">");
+                sb.AppendLine("                      <Single Type=\"{fa491db2-51ff-4bc1-9cd0-ce8c94ff6216}\" Method=\"IArchivable\">");
+                sb.AppendLine("                        <Single Name=\"Color\" Type=\"int\">-12337</Single>");
+                sb.AppendLine("                        <Single Name=\"CanonicalName\" Type=\"string\">BasicElement-Alarm-Fill-Color</Single>");
+                sb.AppendLine("                      </Single>");
+                sb.AppendLine("                    </List>");
+                sb.AppendLine("                  </Single>");
+
+                addMember(2340015797, "string", "HCENTER");
+                addMember(2565699834, "string", "VCENTER");
+                addMember(4134387352, "string", "NONE");
+                addMember(1603690730, "string", "Arial");
+                addMember(4253639993, "short", fontSz.ToString());
+                addMember(2729990903, "uint", "0");
+                addMember(1213979116, "uint", "0");
+                addMember(3488306084, "uint", "4278190080");
+
+                sb.AppendLine("                  <Single Type=\"{c694e3a2-5c0b-4177-ab35-cb06bd5a6a02}\" Method=\"IArchivable\">");
+                sb.AppendLine("                    <Single Name=\"Id\" Type=\"long\">663104332</Single>");
+                sb.AppendLine("                    <List Name=\"Value\" Type=\"System.Collections.ArrayList\">");
+                sb.AppendLine("                      <Single Type=\"{fa491db2-51ff-4bc1-9cd0-ce8c94ff6216}\" Method=\"IArchivable\">");
+                sb.AppendLine("                        <Single Name=\"Color\" Type=\"int\">-11711155</Single>");
+                sb.AppendLine("                        <Single Name=\"CanonicalName\" Type=\"string\">Font-Default-Color</Single>");
+                sb.AppendLine("                      </Single>");
+                sb.AppendLine("                    </List>");
+                sb.AppendLine("                  </Single>");
+
+                addMember(1999528970, "string", "&lt;toggle/tap variable&gt;");
+                addMember(3719097617, "int", "0");
+                addMember(1649127785, "int", ctrl.x.ToString());
+                addMember(357335551, "int", ctrl.y.ToString());
+                addMember(2422045748, "int", w.ToString());
+                addMember(2134141914, "int", h.ToString());
+
+                sb.AppendLine("                  <Single Type=\"{c694e3a2-5c0b-4177-ab35-cb06bd5a6a02}\" Method=\"IArchivable\">");
+                sb.AppendLine("                    <Single Name=\"Id\" Type=\"long\">3729828405</Single>");
+                sb.AppendLine("                    <List Name=\"Value\" Type=\"System.Collections.ArrayList\">");
+                sb.AppendLine("                      <Single Type=\"{9e842eb2-1463-4af2-b605-4fbb17044f94}\" Method=\"IArchivable\">");
+                sb.AppendLine("                        <Single Name=\"FontStyle\" Type=\"int\">0</Single>");
+                sb.AppendLine("                        <Single Name=\"AdditionalFontStyle\" Type=\"ushort\">0</Single>");
+                sb.AppendLine("                        <Single Name=\"ExplicitColor\" Type=\"int\">-16777216</Single>");
+                sb.AppendLine("                        <Single Name=\"CanonicalName\" Type=\"string\">Font-Standard</Single>");
+                sb.AppendLine("                        <Single Name=\"FontName\" Type=\"string\">Arial</Single>");
+                sb.AppendLine("                        <Single Name=\"DisplayName\" Type=\"string\"></Single>");
+                sb.AppendLine($"                        <Single Name=\"FontSize\" Type=\"int\">{fontSz}</Single>");
+                sb.AppendLine("                        <Single Name=\"ScriptIdentification\" Type=\"int\">0</Single>");
+                sb.AppendLine("                        <Single Name=\"DoubleFontSize\" Type=\"double\">0</Single>");
+                sb.AppendLine("                        <Single Name=\"NamedColor\" Type=\"{fa491db2-51ff-4bc1-9cd0-ce8c94ff6216}\" Method=\"IArchivable\">");
+                sb.AppendLine("                          <Single Name=\"Color\" Type=\"int\">-16777216</Single>");
+                sb.AppendLine("                          <Single Name=\"CanonicalName\" Type=\"string\">Font-Default-Color</Single>");
+                sb.AppendLine("                        </Single>");
+                sb.AppendLine("                      </Single>");
+                sb.AppendLine("                    </List>");
+                sb.AppendLine("                  </Single>");
+
+                addMember(550940142, "int", cx.ToString());
+                addMember(1473355128, "int", cy.ToString());
+                addMember(2678395525, "uint", "1");
+                addMember(564465120, "string", "VISU_ST_RECTANGLE");
+                addMember(390574330, "string", textVal);
+                addMember(2477733581, "string", isDisplay ? varVal : string.Empty);
+                addMember(2597686782, "bool", "False");
+                addMember(823443203, "string", "292");
+
+                sb.AppendLine("                </List>");
+                sb.AppendLine("              </Single>");
+                sb.AppendLine("              <Single Name=\"VisualElementName\" Type=\"string\">Rectangle</Single>");
+                sb.AppendLine("              <Single Name=\"VisualElementTypeName\" Type=\"string\">VisuFbElemSimple</Single>");
+                sb.AppendLine("              <Single Name=\"VisualElementIsRectangle\" Type=\"bool\">True</Single>");
+                sb.AppendLine($"              <Single Name=\"VisualElementIdentifier\" Type=\"string\">{ident}</Single>");
+                sb.AppendLine("              <Null Name=\"VisualElementOfflinePaintCommands\" />");
+                sb.AppendLine("              <Null Name=\"VisualElementFrameInformation\" />");
+                sb.AppendLine("              <Dictionary Type=\"System.Collections.Hashtable\" Name=\"VisualElementInputActions\" />");
+                sb.AppendLine($"              <Single Name=\"VisualElementIdentification\" Type=\"System.Guid\">{Guid.NewGuid()}</Single>");
+                sb.AppendLine($"              <Single Name=\"VisualElementOwningObjectGuid\" Type=\"System.Guid\">{visuGuid}</Single>");
+                sb.AppendLine("              <Array Name=\"LMGuids\" Type=\"System.Guid\" />");
+                sb.AppendLine("              <Dictionary Type=\"System.Collections.Hashtable\" Name=\"SubElements\" />");
+                sb.AppendLine($"              <Single Name=\"VisualElementId\" Type=\"int\">{elemId}</Single>");
+                sb.AppendLine("              <List Name=\"UserManagementAccessRights\" Type=\"System.Collections.ArrayList\" />");
+                sb.AppendLine("              <Single Name=\"AnimationDuration\" Type=\"string\">0</Single>");
+                sb.AppendLine("              <Single Name=\"BringToForeground\" Type=\"string\"></Single>");
+                sb.AppendLine("              <Single Name=\"ElementVersion\" Type=\"byte\">1</Single>");
+                sb.AppendLine("              <Null Name=\"TabOrder\" />");
+                sb.AppendLine("            </Single>");
+            }
+
+            sb.AppendLine("          </List>");
+            sb.AppendLine("          <Single Name=\"BackgroundBitmapId\" Type=\"string\"></Single>");
+            sb.AppendLine("          <Single Name=\"BackgroundColor\" Type=\"int\">16777215</Single>");
+            sb.AppendLine("          <Single Name=\"Background\" Type=\"{1038f12c-dd4b-4f96-87a3-a350fe8f3552}\" Method=\"IArchivable\">");
+            sb.AppendLine("            <Null Name=\"BgGradient\" />");
+            sb.AppendLine("            <Null Name=\"BgNamedColor\" />");
+            sb.AppendLine("            <Single Name=\"BgBmpId\" Type=\"string\"></Single>");
+            sb.AppendLine("            <Single Name=\"BgUseBmp\" Type=\"bool\">False</Single>");
+            sb.AppendLine("            <Single Name=\"BgColor\" Type=\"bool\">False</Single>");
+            sb.AppendLine("            <Single Name=\"BgUseColor\" Type=\"int\">16777215</Single>");
+            sb.AppendLine("            <Single Name=\"BgUseGradient\" Type=\"bool\">False</Single>");
+            sb.AppendLine("          </Single>");
+            sb.AppendLine("          <Single Name=\"AllElementsHaveDynamicVisibility\" Type=\"bool\">False</Single>");
+            sb.AppendLine("        </Single>");
+            sb.AppendLine("        <Single Name=\"GeneratedLMMDescriptions\" Type=\"{703465dc-4679-4ff2-bcc3-c57d0a204da3}\" Method=\"IArchivable\">");
+            sb.AppendLine("          <Single Name=\"GeneratedVisuFbDescription\" Type=\"{40d6dd8d-dfd0-493a-8e29-c9a35e1e6539}\" Method=\"IArchivable\">");
+            sb.AppendLine("            <Dictionary Type=\"{7df88604-7ac5-4e36-91c4-55e4fdad3e68}\" Name=\"FbMethods\" />");
+            sb.AppendLine("            <Dictionary Type=\"{7df88604-7ac5-4e36-91c4-55e4fdad3e68}\" Name=\"FbProperties\" />");
+            sb.AppendLine("            <Single Name=\"FbName\" Type=\"string\">NotImportant</Single>");
+            sb.AppendLine($"            <Single Name=\"FbGuid\" Type=\"System.Guid\">{visuGuid}</Single>");
+            sb.AppendLine("          </Single>");
+            sb.AppendLine($"          <Single Name=\"GeneratedGlobalVisuVarsGuid\" Type=\"System.Guid\">{Guid.NewGuid()}</Single>");
+            sb.AppendLine($"          <Single Name=\"GeneratedGlobalTheVisuVarlistGuid\" Type=\"System.Guid\">{Guid.NewGuid()}</Single>");
+            sb.AppendLine($"          <Single Name=\"GeneratedGlobalVisuConstants\" Type=\"System.Guid\">{Guid.NewGuid()}</Single>");
+            sb.AppendLine("          <Dictionary Type=\"System.Collections.Hashtable\" Name=\"GeneratedAllElementsEntries\" />");
+            sb.AppendLine("          <Single Name=\"VisuRegDesc\" Type=\"{40d6dd8d-dfd0-493a-8e29-c9a35e1e6539}\" Method=\"IArchivable\">");
+            sb.AppendLine("            <Dictionary Type=\"{7df88604-7ac5-4e36-91c4-55e4fdad3e68}\" Name=\"FbMethods\" />");
+            sb.AppendLine("            <Dictionary Type=\"{7df88604-7ac5-4e36-91c4-55e4fdad3e68}\" Name=\"FbProperties\" />");
+            sb.AppendLine("            <Single Name=\"FbName\" Type=\"string\">NotImportant</Single>");
+            sb.AppendLine($"            <Single Name=\"FbGuid\" Type=\"System.Guid\">{Guid.NewGuid()}</Single>");
+            sb.AppendLine("          </Single>");
+            sb.AppendLine($"          <Single Name=\"VisuRegisterGvl\" Type=\"System.Guid\">{Guid.NewGuid()}</Single>");
+            sb.AppendLine("          <Null Name=\"SettingsPou\" />");
+            sb.AppendLine("          <Null Name=\"MemManPou\" />");
+            sb.AppendLine("          <Single Name=\"InputsPou\" Type=\"{40d6dd8d-dfd0-493a-8e29-c9a35e1e6539}\" Method=\"IArchivable\">");
+            sb.AppendLine("            <Dictionary Type=\"{7df88604-7ac5-4e36-91c4-55e4fdad3e68}\" Name=\"FbMethods\" />");
+            sb.AppendLine("            <Dictionary Type=\"{7df88604-7ac5-4e36-91c4-55e4fdad3e68}\" Name=\"FbProperties\" />");
+            sb.AppendLine("            <Single Name=\"FbName\" Type=\"string\">NotImportant</Single>");
+            sb.AppendLine($"            <Single Name=\"FbGuid\" Type=\"System.Guid\">{Guid.NewGuid()}</Single>");
+            sb.AppendLine("          </Single>");
+            sb.AppendLine($"          <Single Name=\"DialogDut\" Type=\"System.Guid\">{Guid.NewGuid()}</Single>");
+            sb.AppendLine("        </Single>");
+            sb.AppendLine($"        <Single Name=\"LastUsedIdForIdentifier\" Type=\"int\">{list.Count + 1}</Single>");
+            sb.AppendLine("        <Single Name=\"TextDocument\" Type=\"{f3878285-8e4f-490b-bb1b-9acbb7eb04db}\" Method=\"IArchivable\">");
+            sb.AppendLine("          <Single Name=\"TextBlobForSerialisation\" Type=\"string\">VAR_IN_OUT\r\n\t\r\nEND_VAR</Single>");
+            sb.AppendLine("          <Null Name=\"LineInfoPersistence\" />");
+            sb.AppendLine("        </Single>");
+            sb.AppendLine("        <Single Name=\"GvlCreated\" Type=\"bool\">False</Single>");
+            sb.AppendLine("        <Null Name=\"LMEntry\" />");
+            sb.AppendLine("        <Single Name=\"ProfileCompatibilityId\" Type=\"long\">4140216668</Single>");
+            sb.AppendLine("        <Single Name=\"LMVerMinor\" Type=\"int\">0</Single>");
+            sb.AppendLine("        <Single Name=\"LMVerMajor\" Type=\"int\">1</Single>");
+            sb.AppendLine("        <Single Name=\"Hotkeys\" Type=\"{6b108d46-58af-4e41-a3f4-174d8f160cc4}\" Method=\"IArchivable\">");
+            sb.AppendLine("          <Single Name=\"IdMin\" Type=\"long\">481037385728</Single>");
+            sb.AppendLine("          <Single Name=\"IdMax\" Type=\"long\">549755813887</Single>");
+            sb.AppendLine("          <Single Name=\"Id\" Type=\"long\">481037385728</Single>");
+            sb.AppendLine("          <Single Name=\"IdMask\" Type=\"long\">549754765312</Single>");
+            sb.AppendLine("          <Single Name=\"IdStep\" Type=\"long\">1048576</Single>");
+            sb.AppendLine("          <List2 Name=\"Inputs\" />");
+            sb.AppendLine("        </Single>");
+            sb.AppendLine("        <Single Name=\"VisuSizeManager\" Type=\"{5f612b0e-b404-455f-8177-27864e9f5332}\" Method=\"IArchivable\">");
+            sb.AppendLine("          <Dictionary2 Name=\"Size\">");
+            sb.AppendLine("            <Entry><Key><Single Type=\"int\">0</Single></Key><Value><Single Type=\"{6ad3e88f-aee2-4766-a7ea-a8790037ef51}\" Method=\"IArchivable\"><Single Name=\"Width\" Type=\"int\">" + canvasW + "</Single><Single Name=\"Height\" Type=\"int\">" + canvasH + "</Single></Single></Value></Entry>");
+            sb.AppendLine("            <Entry><Key><Single Type=\"int\">1</Single></Key><Value><Single Type=\"{6ad3e88f-aee2-4766-a7ea-a8790037ef51}\" Method=\"IArchivable\"><Single Name=\"Width\" Type=\"int\">" + canvasW + "</Single><Single Name=\"Height\" Type=\"int\">" + canvasH + "</Single></Single></Value></Entry>");
+            sb.AppendLine("            <Entry><Key><Single Type=\"int\">2</Single></Key><Value><Single Type=\"{6ad3e88f-aee2-4766-a7ea-a8790037ef51}\" Method=\"IArchivable\"><Single Name=\"Width\" Type=\"int\">" + canvasW + "</Single><Single Name=\"Height\" Type=\"int\">" + canvasH + "</Single></Single></Value></Entry>");
+            sb.AppendLine("          </Dictionary2>");
+            sb.AppendLine("          <Single Name=\"Version\" Type=\"int\">2</Single>");
+            sb.AppendLine("        </Single>");
+            sb.AppendLine("        <Null Name=\"FrameInterfaceDataModel\" />");
+            sb.AppendLine("      </Single>");
+            sb.AppendLine($"      <Single Name=\"ParentSVNodeGuid\" Type=\"System.Guid\">{parentAppGuid}</Single>");
+            sb.AppendLine("      <Array Name=\"Path\" Type=\"string\">");
+            sb.AppendLine("        <Single Type=\"string\">Device</Single>");
+            sb.AppendLine("        <Single Type=\"string\">PLC Logic</Single>");
+            sb.AppendLine("        <Single Type=\"string\">Application</Single>");
+            sb.AppendLine("      </Array>");
+            sb.AppendLine("      <Single Name=\"Index\" Type=\"int\">-1</Single>");
+            sb.AppendLine("    </Single>");
+            sb.AppendLine("  </List2>");
+            sb.AppendLine("  <Null Name=\"ProfileName\" />");
+            sb.AppendLine("</Single>  </StructuredView>");
+            sb.AppendLine("</ExportFile>");
+            return sb.ToString();
+        }
+
+        private static Type FindLoadedType(string fullTypeName)
+        {
+            foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                try
+                {
+                    var t = asm.GetType(fullTypeName, false);
+                    if (t != null) return t;
+                }
+                catch { }
+            }
+            return null;
+        }
+
+        private static object GetExtensionByType(object obj, Type extType)
+        {
+            if (obj == null || extType == null) return null;
+            if (extType.IsInstanceOfType(obj)) return obj;
+
+            var extProp = obj.GetType().GetProperty("Extensions");
+            if (extProp != null)
+            {
+                var exts = extProp.GetValue(obj, null) as System.Collections.IEnumerable;
+                if (exts != null)
+                {
+                    foreach (var ext in exts)
+                    {
+                        if (ext != null && extType.IsInstanceOfType(ext)) return ext;
+                    }
+                }
+            }
+
+            var baseProp = obj.GetType().GetProperty("BaseObject");
+            if (baseProp != null)
+            {
+                var baseObj = baseProp.GetValue(obj, null);
+                if (baseObj != null && extType.IsInstanceOfType(baseObj)) return baseObj;
+            }
+            return null;
+        }
+
+        private static bool TrySetVisuProperty(object elem, string[] candidatePaths, object value, List<string> warnings, string label)
+        {
+            if (elem == null || candidatePaths == null || candidatePaths.Length == 0) return false;
+            var setProp = elem.GetType().GetMethod("set_property", new[] { typeof(string), typeof(object) });
+            if (setProp == null) return false;
+
+            string lastErr = null;
+            foreach (var path in candidatePaths)
+            {
+                try
+                {
+                    setProp.Invoke(elem, new[] { path, value });
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    lastErr = (ex.InnerException ?? ex).Message;
+                }
+            }
+
+            if (warnings != null && !string.IsNullOrEmpty(label))
+            {
+                warnings.Add($"{label}: failed to set [{string.Join(", ", candidatePaths)}] ({lastErr})");
+            }
+            return false;
+        }
+
+        private static bool TryAddInputAction(object elem, object actionObj, Type eventEnumType, string eventName, List<string> warnings, string label)
+        {
+            if (elem == null || actionObj == null || eventEnumType == null) return false;
+            try
+            {
+                var methods = elem.GetType().GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
+                var addMethod = methods.FirstOrDefault(m => m.Name == "add_input_action" && m.GetParameters().Length == 2);
+                if (addMethod == null) return false;
+                var evVal = Enum.Parse(eventEnumType, eventName);
+                addMethod.Invoke(elem, new[] { actionObj, evVal });
+                return true;
+            }
+            catch (Exception ex)
+            {
+                warnings?.Add($"{label}: add_input_action({eventName}) failed: {(ex.InnerException ?? ex).Message}");
+                return false;
+            }
+        }
+
+        private static void SetObjPropIfExists(object target, string propName, object value)
+        {
+            if (target == null || string.IsNullOrEmpty(propName)) return;
+            var p = target.GetType().GetProperty(propName, System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            if (p != null && p.CanWrite)
+            {
+                p.SetValue(target, value, null);
+            }
+        }
+
+        private static object AddAndWrapRawElement(object elemListObj, object rawElem)
+        {
+            if (elemListObj == null || rawElem == null) return null;
+
+            var addElemMethod = elemListObj.GetType().GetMethods(
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+                .FirstOrDefault(m => m.Name == "AddElement" && m.GetParameters().Length == 2);
+            if (addElemMethod == null) return null;
+
+            var baseField = elemListObj.GetType().GetField("_base",
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            var baseObj = baseField?.GetValue(elemListObj);
+            var getMod = baseObj?.GetType().GetMethod("GetModifyable",
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            var holder = getMod?.Invoke(baseObj, null);
+            if (holder == null) return null;
+
+            var addResult = addElemMethod.Invoke(elemListObj, new[] { holder, rawElem });
+            if (addResult != null) return addResult;
+
+            var wrapMethod = elemListObj.GetType().GetMethods(
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+                .FirstOrDefault(m => m.Name == "Wrap" && m.GetParameters().Length == 1);
+            if (wrapMethod != null)
+            {
+                return wrapMethod.Invoke(elemListObj, new[] { rawElem });
+            }
+            return null;
+        }
+
+        private static object CreateRepositoryElement(object elemListObj, string repoTypeName, string instanceName, Guid owningVisuGuid, List<string> warnings)
+        {
+            if (elemListObj == null || string.IsNullOrWhiteSpace(repoTypeName)) return null;
+
+            // Primary path: Universal GenericVisualElem + VisualElemInitDataWithRepository (supports all 57 controls on 3.5.20 & 3.5.22)
+            try
+            {
+                var genericElemType = FindLoadedType("_3S.CoDeSys.VisualElem.GenericVisualElem");
+                var initDataType = FindLoadedType("_3S.CoDeSys.VisualElem.VisualElemInitDataWithRepository");
+                var initDataIfaceType = initDataType?.GetInterface("_3S.CoDeSys.VisualElem.IVisualElemInitData")
+                                        ?? FindLoadedType("_3S.CoDeSys.VisualElem.IVisualElemInitData");
+                if (genericElemType != null && initDataType != null && initDataIfaceType != null)
+                {
+                    var ctor = initDataType.GetConstructors(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
+                        .FirstOrDefault(c => c.GetParameters().Length == 5);
+                    var initMethod = genericElemType.GetMethod("Init", new[] { initDataIfaceType });
+                    if (ctor != null && initMethod != null)
+                    {
+                        var rawElem = Activator.CreateInstance(genericElemType);
+                        var initData = ctor.Invoke(new object[] { repoTypeName, instanceName, owningVisuGuid, true, null });
+                        initMethod.Invoke(rawElem, new[] { initData });
+                        var wrapped = AddAndWrapRawElement(elemListObj, rawElem);
+                        if (wrapped != null) return wrapped;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                warnings?.Add($"GenericVisualElem init '{repoTypeName}' failed: {(ex.InnerException ?? ex).Message}");
+            }
+
+            // Fallback path: VisualElemCreatorFactory (27 built-in mappings)
+            try
+            {
+                var factoryType = FindLoadedType("_3S.CoDeSys.VisualElem.ElementCreation.VisualElemCreatorFactory");
+                if (factoryType == null) return null;
+
+                var createInst = factoryType.GetMethod("CreateInstance", new[] { typeof(string) });
+                if (createInst == null) return null;
+
+                object factoryInstance = createInst.IsStatic ? null : Activator.CreateInstance(factoryType, true);
+                var creator = createInst.Invoke(factoryInstance, new object[] { repoTypeName });
+                if (creator == null) return null;
+
+                var createElem = creator.GetType().GetMethod("CreateVisualElement", new[] { typeof(string) });
+                if (createElem == null) return null;
+
+                var rawElem = createElem.Invoke(creator, new object[] { instanceName });
+                if (rawElem == null) return null;
+
+                return AddAndWrapRawElement(elemListObj, rawElem);
+            }
+            catch (Exception ex)
+            {
+                warnings?.Add($"Repository create '{repoTypeName}' failed: {(ex.InnerException ?? ex).Message}");
+                return null;
+            }
+        }
+
+    }
+}

@@ -135,7 +135,11 @@ try {
         if ($IncludeE2E) {
             python -m unittest discover tests -v
         } else {
-            python -m unittest tests/test_cli_protocol.py -v
+            $protoTargets = @("tests/test_cli_protocol.py")
+            if (Test-Path (Join-Path $Root "tests\test_run_codesys_mcp.py")) {
+                $protoTargets += "tests/test_run_codesys_mcp.py"
+            }
+            python -m unittest @protoTargets -v
         }
         $pythonExit = $LASTEXITCODE
     } else {

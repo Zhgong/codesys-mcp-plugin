@@ -2,6 +2,27 @@
 
 All notable changes to the `codesys-mcp-plugin` (CODESYS Native C# Stdio MCP Server) project will be documented in this file.
 
+## [1.12.0] - 2026-12-25
+
+### Added
+- **Security Policy & Opt-In Read-Only Mode (`CODESYS_MCP_READONLY=1`, #41)**:
+  - Added `SECURITY.md` (supported versions, private vulnerability reporting link, Named Pipe security, credential hygiene, and read-only guard usage) and included it in release archives.
+  - Implemented fail-closed read-only mode in `McpServer` (`1`/`true`/`yes`/`on`): permits only `readOnlyHint=true` tools, blocks all mutating/hidden tools and `read_plc_logs(clear_after_read=true)` with structured `read_only_mode` errors + actionable `hints`, and advertises active state in `initialize.serverInfo.readOnlyMode`, `get_project_info.readOnlyMode`, and the IDE startup banner (`[READ-ONLY]`).
+- **WebVisu Start-Page Configuration & Preventive Visu Diagnostics (`configure_webvisu`, Tool #61, #42)**:
+  - Added `configure_webvisu` to read or update `WebVisu` / `TargetVisu` settings (`StartVisu`, `HtmFileName`, `LoginVisu`) via `IObjectManager` with strict `try/finally` write-lock release, target-page validation (`validate_target=true`), readback verification, and online re-download hints when logged into a PLC.
+  - Enriched read-only `list_visualizations` (`readOnlyHint=true`) with `startVisualization` and `htmFileName` so read-only sessions can inspect the active start page.
+  - Added non-blocking preventive `warnings` and `hints` in `create_visualization` and `edit_visualization` (both offline specs and live element reads) for: (a) duplicate `State variables.Invisible` across multiple controls (`[duplicate-invisible]`), (b) empty `VisuFbGroup` (`[empty-group]`, excluding `VisuFbGroupBox`), and (c) unconfigured `VisuFbWebBrowser` (`[unconfigured-webbrowser]`).
+  - Live-verified end-to-end on `CODESYS 3.5.22.20` + `CODESYS Control Win V3 x64` SoftPLC (`webvisu.cfg.json` switching `VisuCounter` ↔ `VisuControlsShowcase`, headless WebVisu rendering, online re-download hint, and `0` compile errors).
+- **Auto-Detecting Launcher & Desktop Shortcut Generator (#43)**:
+  - Upgraded `run_codesys_mcp.ps1` (PowerShell 5.1 compatible) to auto-detect installed CODESYS versions and `.profile.xml` profiles instead of hardcoding `3.5.20.50`, distinguishing officially adapted & tested versions (`3.5.20` / `3.5.22`, **Verified**) from **Untested** `3.5.x` installs.
+  - Added `-ListVersions`, `-Version` (exact/prefix/`SP20`), `-Profile`, `-DryRun`, and `-CreateDesktopShortcut` (generates BOM-free CRLF `.bat` launcher using `start ""`). Delegated `start_codesys_ide_with_mcp.bat` to `run_codesys_mcp.ps1 %*`.
+
+### Changed
+- **Modular Visu Refactor (#45)**:
+  - Split `CodesysOperations.Visu.cs` (4,674 lines) with zero behavior change into 4 cohesive partial files: `CodesysOperations.Visu.Core.cs`, `CodesysOperations.Visu.Controls.cs`, `CodesysOperations.Visu.Managers.cs`, and `CodesysOperations.Visu.Edit.cs`, and synced `CodesysMcp.csproj`.
+
+Total registered MCP tools: **61**. Automated test suite: **233 C# + 19 Python PASS** (dual-version `3.5.20.50` / `3.5.22.20` real-DLL contract tests included).
+
 ## [1.9.0] - 2026-12-22
 
 ### Added

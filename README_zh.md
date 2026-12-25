@@ -66,8 +66,12 @@ codesys-mcp-plugin/
 │   ├── CodesysOperations.Compiler.cs    # 工程编译控制与 IDE 多通道消息读取
 │   ├── CodesysOperations.SearchAndDiff.cs # 融合实时缓冲区的全局搜索、Diff 生成、预览与回滚
 │   ├── CodesysOperations.Mirror.cs      # 自适应 IDE -> .st 轮询镜像与保存自动 Git 提交钩子
+│   ├── CodesysOperations.Visu.Core.cs   # Visu DTO、XML 导入导出、绑定解析与通用反射辅助
+│   ├── CodesysOperations.Visu.Controls.cs # 57 控件映射目录、顶点几何、Frame 与 XYChart 配置
+│   ├── CodesysOperations.Visu.Managers.cs # Alarm/Trend 管理器、伴生 TextList 与 WebVisu 启动页配置
+│   ├── CodesysOperations.Visu.Edit.cs   # 原生 Visu 创建/增量编辑与预防性诊断分析器
 │   ├── McpServer.cs                     # Windows 多实例命名管道全双工 JSON-RPC 2.0 服务端引擎
-│   ├── McpServer.Schemas.cs             # 全部 48 项已注册 MCP 工具 Schema 定义与参数校验
+│   ├── McpServer.Schemas.cs             # 全部 61 项已注册 MCP 工具 Schema 定义与参数校验
 │   ├── CodesysEditorBufferHelper.cs     # IDE 未保存 ST/宣言区编辑框内存缓冲区反射读取器
 │   ├── SourceMirrorHelper.cs            # 单向 .st 序列化器、SHA-256 差异防抖与 Git 集成
 │   ├── CodesysOnlineHelper.cs           # PLC 在线登录、运行控制与拓扑巡检
@@ -80,14 +84,14 @@ codesys-mcp-plugin/
 │   └── ServerBootstrap.cs               # 供 IronPython 调用的静态启动与热重载交接入口
 ├── CodesysMcpCli/
 │   └── Program.cs                       # 全双工 stdin/stdout 管道转发与 EOF 在途响应排空引擎
-├── CodesysMcpTests/                     # C# 核心单元测试与真实 DLL 契约测试集（150 项测试）
+├── CodesysMcpTests/                     # C# 核心单元测试与真实 DLL 契约测试集（233 项测试）
 ├── tests/
 │   ├── test_cli_protocol.py             # 基于 Mock 命名管道的 CLI 协议、心跳与重连集成测试
 │   ├── test_codesys_e2e.py              # CODESYS 实时工程闭环 E2E 测试集
 │   └── test_live_ide_editor_sync.py     # Win32 后台按键注入 + 实时缓冲区 + 全量 E2E 联合测试
 ├── codesys_mcp_session.py               # CODESYS 启动挂载脚本（自动识别 GUI IDE 与 --noUI 模式）
-├── start_codesys_ide_with_mcp.bat       # 一键启动 CODESYS IDE (带界面) 并自动挂载 MCP 插件
-├── run_codesys_mcp.ps1                  # PowerShell 启动器（支持 GUI IDE 模式与 -NoUI 后台模式）
+├── start_codesys_ide_with_mcp.bat       # 一键启动脚本（委托调用 run_codesys_mcp.ps1 自动探测版本）
+├── run_codesys_mcp.ps1                  # 自动探测多版本 PowerShell 启动器（支持 -Version、-ListVersions、-CreateDesktopShortcut、-NoUI）
 ├── launch_mcp.py                        # 后台无头模式守护启动脚本（带命名管道就绪探测）
 ├── build.ps1                            # Roslyn 一键编译脚本
 ├── run_tests.ps1                        # 一键编译 + C# 单元测试 + Python 协议测试运行器
@@ -102,9 +106,26 @@ codesys-mcp-plugin/
 你可以通过 **3 种方式** 将其挂载运行在 CODESYS IDE 中：
 
 ### 方式一：一键启动带插件的 CODESYS IDE（推荐，最省心）
-直接双击运行本目录下的 [`start_codesys_ide_with_mcp.bat`](start_codesys_ide_with_mcp.bat)，或修改你桌面上的 CODESYS 快捷方式“目标(Target)”为：
+直接双击运行本目录下的 [`start_codesys_ide_with_mcp.bat`](start_codesys_ide_with_mcp.bat)，它会自动调用 [`run_codesys_mcp.ps1`](run_codesys_mcp.ps1) 扫描本机已安装的 CODESYS 版本与 Profile。
+
+> **适配版本说明：** 当前仅针对 **CODESYS V3.5 SP20 (`3.5.20.x`)** 与 **V3.5 SP22 (`3.5.22.x`)** 完成了完整适配与测试。其他 `3.5.x` 版本支持自动探测并尽最大努力兼容（启动时会提示未验证）；未指定 `-Version` 时默认优先选择最新已验证版本（`3.5.22` > `3.5.20`）。
+
+常用启动命令：
+```powershell
+# 查看本机探测到的所有 CODESYS 版本、Profile 与适配状态
+.\run_codesys_mcp.ps1 -ListVersions
+
+# 指定版本启动（支持精确版本 '3.5.20.50'、前缀 '3.5.20' 或简写 'SP20'）
+.\run_codesys_mcp.ps1 -Version 3.5.22
+.\run_codesys_mcp.ps1 -Version 3.5.20
+
+# 生成桌面 .bat 快捷启动脚本（无 UTF-8 BOM，标准 start "" 语法）
+.\run_codesys_mcp.ps1 -Version 3.5.22 -CreateDesktopShortcut
+```
+
+也可直接修改桌面 CODESYS 快捷方式“目标(Target)”为：
 ```cmd
-"C:\Program Files\CODESYS 3.5.20.50\CODESYS\Common\CODESYS.exe" --profile="CODESYS V3.5 SP20 Patch 5" --runscript="C:\path\to\codesys-mcp-plugin\codesys_mcp_session.py"
+"C:\Program Files\CODESYS 3.5.22.20\CODESYS\Common\CODESYS.exe" --profile="CODESYS V3.5 SP22 Patch 2" --runscript="C:\path\to\codesys-mcp-plugin\codesys_mcp_session.py"
 ```
 - **运行效果**：CODESYS IDE 正常打开图形界面，启动时在后台加载 `CodesysMcp.dll` 并激活 `\\.\pipe\codesys_mcp_pipe` 管道，随后前台脚本自动退出。
 - IDE 底部消息栏会输出：
@@ -181,6 +202,8 @@ CODESYS Control（如 SoftPLC `CODESYS Control Win V3 x64`）通常启用了设�
 * 插件内置后台 `DeviceLogonWatchdog`，在登录执行期间主动监测主 UI 线程的所有模态弹窗。
 * 若遭遇未预期的设备登录对话框，看门狗会尝试自动填充凭据并确认；若匹配失败则在 1 秒内自动发送 `IDCANCEL` 取消弹窗并向客户端报告错误，**彻底杜绝 UI 线程死锁 30 秒超时**。
 
+关于漏洞上报渠道与只读审计加固，请参阅 [SECURITY.md](SECURITY.md)。
+
 ---
 
 ## ⚙️ 常用环境变量与高级配置
@@ -196,10 +219,11 @@ CODESYS Control（如 SoftPLC `CODESYS Control Win V3 x64`）通常启用了设�
 | `CODESYS_MCP_INSTANCES_FILE` | `~/.codesys-mcp-plugin/instances.json` | 多实例活跃注册表路径（供 `--list-instances`、`list_codesys_instances` 与 `switch_codesys_instance` 使用） |
 | `CODESYS_MCP_PROJECT` | 无 | 启动 CODESYS 时默认自动加载打开的 `.project` 绝对路径 |
 | `CODESYS_MCP_MIRROR_DIR` | `<project_dir>\.cds_mcp\src` | 单向 `.st` 源码镜像导出目标目录（`CODESYS -> .st`） |
+| `CODESYS_MCP_READONLY` | `0`（关闭） | 在 `CODESYS.exe` 进程环境中设为 `1`/`true`/`yes`/`on` 时启用只读模式，拦截所有非 `readOnlyHint=true` 工具（以及带 `clear_after_read=true` 的 `read_plc_logs`） |
 
 ---
 
-## 🛠️ 支持的 MCP 工具列表（共 60 项）
+## 🛠️ 支持的 MCP 工具列表（共 61 项）
 
 ### 1. 工程管理与导航
 | 工具名称 | 参数说明 | 功能描述 |
@@ -294,12 +318,13 @@ CODESYS Control（如 SoftPLC `CODESYS Control Win V3 x64`）通常启用了设�
 ### 10. 可视化 (Visu) 检查与生成
 | 工具名称 | 参数说明 | 功能描述 |
 | :--- | :--- | :--- |
-| `list_visualizations` | 无 | 列出工程中的 `Visualization`、`VisualizationManager`、`WebVisu`、`TargetVisu`、`GlobalTextList` 与 `GlobalImagePool` 对象 |
+| `list_visualizations` | 无 | 列出工程中的 `Visualization`、`VisualizationManager`、`WebVisu`（含 `startVisualization` / `htmFileName`）、`TargetVisu`（含 `startVisualization`）、`GlobalTextList` 与 `GlobalImagePool` 对象 |
 | `export_visu_xml` | `visu_name: string`, `output_path?: string`, `recursive?: bool` | 原生导出 Visu 为 `.export` XML（对含子节点的容器默认自动 `recursive=true`，防止子节点丢失） |
 | `inspect_visu_bindings` | `visu_name?: string`, `xml_path?: string` | 解析原生 Visu XML 中的 PLC 变量绑定（`ToggleVariable`、`TextVariable`、`Member_*`）与静态文本（支持离线 `xml_path`） |
 | `import_visu_xml` | `xml_path: string`, `parent?: string`, `overwrite?: bool` | 零弹窗导入原生 Visu `.export` XML 文件（内置冲突自动解决处理器） |
-| `create_visualization` | `visu_name: string`, `width?: int`, `height?: int`, `controls?: object[]`, `parent?: string`, `overwrite?: bool` | 基于 `GenericVisualElem` 通用引擎声明式创建原生 `Visualization` 画面（支持真实 `Button`、`Lamp`、`Textfield`、各类 `Switch`、`BarDisplay`、`ProgressBar`、`Checkbox`、`Slider`、`Meter`、`Potentiometer`、`SpinControl`、`ComboBox`、`ComboBoxArray`、`RadioButton`、`Frame`、`Table`、`Histogram`、`XYChart`、`Trend`、`RuntimeTrace`、`AlarmBanner`、`AlarmTable`），自动装配工程级管理器对象（`AlarmConfiguration` + `AlarmGroup` + 伴生 `TextList` 消息文本独立提交 + `TrendRecordingManager`/`TrendRecordingObject` + `ElementPacketBundle`），支持 `data_array` / `x_variable` / `y_variable` / `curves` / `task_name` / `trace_variables` / `alarm_expression` / `alarm_message` 数据绑定、`frame_references`、多页/弹窗动作（`change_visu`、`open_dialog`、`close_dialog`）及 `Colors`/`Color variables` 自动分流 |
-| `edit_visualization` | `visu_name: string`, `operations?: object[]` | 增量盘点（不传 `operations` 为只读清单）或局部编辑（`add`/`update`/`delete`）已有 Visu 画面中的单个控件，保留其余控件与手工排版，并支持通过 `InputConfigurationImpl.SetInputActions` 清空替换输入动作 |
+| `create_visualization` | `visu_name: string`, `width?: int`, `height?: int`, `controls?: object[]`, `parent?: string`, `overwrite?: bool` | 基于 `GenericVisualElem` 通用引擎声明式创建原生 `Visualization` 画面（支持真实 `Button`、`Lamp`、`Textfield`、各类 `Switch`、`BarDisplay`、`ProgressBar`、`Checkbox`、`Slider`、`Meter`、`Potentiometer`、`SpinControl`、`ComboBox`、`ComboBoxArray`、`RadioButton`、`Frame`、`Table`、`Histogram`、`XYChart`、`Trend`、`RuntimeTrace`、`AlarmBanner`、`AlarmTable`），自动装配工程级管理器对象（`AlarmConfiguration` + `AlarmGroup` + 伴生 `TextList` 消息文本独立提交 + `TrendRecordingManager`/`TrendRecordingObject` + `ElementPacketBundle`），支持 `data_array` / `x_variable` / `y_variable` / `curves` / `task_name` / `trace_variables` / `alarm_expression` / `alarm_message` 数据绑定、`frame_references`、多页/弹窗动作（`change_visu`、`open_dialog`、`close_dialog`）、`Colors`/`Color variables` 自动分流，并针对重复 `State variables.Invisible`、空 `VisuFbGroup`、未配置 `VisuFbWebBrowser` 输出非阻断预防性 `warnings`/`hints` |
+| `edit_visualization` | `visu_name: string`, `operations?: object[]` | 增量盘点（不传 `operations` 为只读清单）或局部编辑（`add`/`update`/`delete`）已有 Visu 画面中的单个控件，保留其余控件与手工排版，支持通过 `InputConfigurationImpl.SetInputActions` 清空替换输入动作，并实机回读输出预防性 `warnings`/`hints` |
+| `configure_webvisu` | `webvisu_name?: string`, `start_visualization?: string`, `htm_file_name?: string`, `login_visualization?: string`, `validate_target?: bool` | 通过 `IObjectManager` 读取或更新 `WebVisu` / `TargetVisu` 配置（`StartVisu`、`HtmFileName`、`LoginVisu`），默认校验目标画面并回读确认；在 PLC 在线登录态下自动提示重下载 |
 
 ---
 
@@ -319,9 +344,9 @@ powershell -ExecutionPolicy Bypass -File run_tests.ps1
 
 ---
 
-## 📊 E2E 版本兼容性与可靠性矩阵 (Reliability Matrix, v1.11.1)
+## 📊 E2E 版本兼容性与可靠性矩阵 (Reliability Matrix, v1.12.0)
 
-在 **v1.11.1** 中，完成了全部 **57/57 (100%) 原生 CODESYS Visu 控件的真机 PLC 变量绑定与 SoftPLC/WebVisu 运行时验证**（`#40`）：每个 `VisuFb*` 控件均已配置显式 PLC 变量绑定并通过创建/编辑/编译（`0 warnings`、`0 compile errors`），支持单工程 57 个控件同时编译（`0 errors`）并在 `CODESYS Control Win V3 x64` SoftPLC 上稳定运行（`RUN`、`isException=False`），其中 **55/57** 已通过多页 WebVisu 实时截图无异常渲染验收（同时如实记录了两个运行时前提：空 `VisuFbGroup` 需包含子元素、`VisuFbWebBrowser` 需配置目标 URL）。延续 **v1.11.0** 原生 CODESYS Visu 控件达成 **57/57 (100%) READY**（`CODESYS 3.5.22.20` 下 `0 NEEDS_CONFIG`、`0 FAIL`），新增声明式 **管理器驱动控件** 支持（`#34`：`alarm_banner`/`VisuFbElemAlarmBanner`、`alarm_table`/`VisuFbElemAlarmTable`、`runtime_trace`/`VisuFbElemRuntimeTrace` 与 `trend`/`VisuFbElemTrend`）。通过 `create_visualization` 或 `edit_visualization` 放置时，插件自动在 `begin_modify/end_modify` 事务外装配 `AlarmConfiguration` + `AlarmGroup`（绑定 `DigitalObservation.Expression`、`SetAlarmClass`，并独立提交伴生 `TextList` `IMetaObject` 使报警 `Message` 在 WebVisu 实时显示），配置 `ElementPacketBundle`（`ITraceMgrPacket` 的 `TaskName`、`TraceMgrVariables` 与 `PacketFlags = Completet | Autostart`），并按 `PacketName` 自动创建/更新 `TrendRecordingManager` 与同名 `TrendRecordingObject`，同时对所有 `GetObjectToModify` 配对执行 `SetObject` 提交释放锁。发布脚本 `sync_to_public.ps1` 亦新增 `-TargetBranch`（默认 `master`）。已通过 **221 项 C# 单元与 `3.5.20.50` / `3.5.22.20` 双版本真 DLL 契约测试 + 11 项 Python 协议测试** 及 SoftPLC/WebVisu 真机验证。延续 **v1.10.3**（`#35`：`Table`/`ComboBoxArray`/`Histogram`/`XYChart`、`ResolveDefaultXyYAxisName`、在线会话与弹窗恢复）、**v1.10.2**（GitHub Releases 更新检测）、**v1.10.1**（可执行 `hints`、60/60 MCP `annotations`、LOD-0 `get_project_info`）、**v1.10.0**（`initialize.instructions`、原生顶点图形、`VisuFb*` 透传）与 **v1.9.0** 能力（`edit_visualization`、`reload_plugin`、弹窗导航与 `Colors` 自动分流）。
+在 **v1.12.0** 中，新增 **`SECURITY.md` 与可选只读模式**（`CODESYS_MCP_READONLY=1`，`#41`）、**多版本自动探测启动器与桌面快捷方式生成**（`run_codesys_mcp.ps1`，`#43`，官方适配验证 `3.5.20` 与 `3.5.22`）、**Visu 模块化重构**（`#45`：拆分为 4 个高内聚 `CodesysOperations.Visu.*.cs` partial 文件）以及 **`configure_webvisu`（第 61 项工具）与预防性 Visu 提示**（`#42`）。已在 `CODESYS 3.5.22.20` + `CODESYS Control Win V3 x64` SoftPLC 真机闭环验证 `configure_webvisu` 切换 `StartVisu`（`VisuCounter` ↔ `VisuControlsShowcase`）、`webvisu.cfg.json` 实时生效、无头 WebVisu 渲染、在线态重下载提示及 `0` 编译错误；全部 3 条预防性提示（`[duplicate-invisible]`、`[empty-group]`、`[unconfigured-webbrowser]`）均通过离线创建与实机回读验证。已通过 **233 项 C# 单元与 `3.5.20.50` / `3.5.22.20` 双版本真 DLL 契约测试 + 19 项 Python 测试**。此前在 **v1.11.1** 中完成了全部 **57/57 (100%) 原生 CODESYS Visu 控件的真机 PLC 变量绑定与 SoftPLC/WebVisu 运行时验证**（`#40`）：每个 `VisuFb*` 控件均已配置显式 PLC 变量绑定并通过创建/编辑/编译（`0 warnings`、`0 compile errors`），支持单工程 57 个控件同时编译（`0 errors`）并在 `CODESYS Control Win V3 x64` SoftPLC 上稳定运行（`RUN`、`isException=False`），其中 **55/57** 已通过多页 WebVisu 实时截图无异常渲染验收（同时如实记录了两个运行时前提：空 `VisuFbGroup` 需包含子元素、`VisuFbWebBrowser` 需配置目标 URL）。延续 **v1.11.0** 原生 CODESYS Visu 控件达成 **57/57 (100%) READY**（`CODESYS 3.5.22.20` 下 `0 NEEDS_CONFIG`、`0 FAIL`），新增声明式 **管理器驱动控件** 支持（`#34`：`alarm_banner`/`VisuFbElemAlarmBanner`、`alarm_table`/`VisuFbElemAlarmTable`、`runtime_trace`/`VisuFbElemRuntimeTrace` 与 `trend`/`VisuFbElemTrend`）。通过 `create_visualization` 或 `edit_visualization` 放置时，插件自动在 `begin_modify/end_modify` 事务外装配 `AlarmConfiguration` + `AlarmGroup`（绑定 `DigitalObservation.Expression`、`SetAlarmClass`，并独立提交伴生 `TextList` `IMetaObject` 使报警 `Message` 在 WebVisu 实时显示），配置 `ElementPacketBundle`（`ITraceMgrPacket` 的 `TaskName`、`TraceMgrVariables` 与 `PacketFlags = Completet | Autostart`），并按 `PacketName` 自动创建/更新 `TrendRecordingManager` 与同名 `TrendRecordingObject`，同时对所有 `GetObjectToModify` 配对执行 `SetObject` 提交释放锁。发布脚本 `sync_to_public.ps1` 亦新增 `-TargetBranch`（默认 `master`）。延续 **v1.10.3**（`#35`：`Table`/`ComboBoxArray`/`Histogram`/`XYChart`、`ResolveDefaultXyYAxisName`、在线会话与弹窗恢复）、**v1.10.2**（GitHub Releases 更新检测）、**v1.10.1**（可执行 `hints`、60/60 MCP `annotations`、LOD-0 `get_project_info`）、**v1.10.0**（`initialize.instructions`、原生顶点图形、`VisuFb*` 透传）与 **v1.9.0** 能力（`edit_visualization`、`reload_plugin`、弹窗导航与 `Colors` 自动分流）。
 
 | 功能模块 | 工具数 | `3.5.20.50` (`CODESYS V3.5 SP20 Patch 5`) | `3.5.22.20` (`CODESYS V3.5 SP22 Patch 2`) |
 | :--- | :---: | :---: | :---: |

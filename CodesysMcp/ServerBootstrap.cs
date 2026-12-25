@@ -187,7 +187,8 @@ namespace CodesysMcp
         {
             string ver = CodesysIdeUiHelper.GetServerVersion();
             int toolCount = McpServer.RegisteredToolCount;
-            return $"[CODESYS MCP] Native Stdio/Pipe MCP Server v{ver} ready on \\\\.\\pipe\\{pipeName ?? ActivePipeName ?? McpServer.DefaultPipeName} ({toolCount} Tools Available)";
+            string readOnlyTag = McpServer.IsReadOnlyMode() ? " [READ-ONLY]" : string.Empty;
+            return $"[CODESYS MCP] Native Stdio/Pipe MCP Server v{ver} ready on \\\\.\\pipe\\{pipeName ?? ActivePipeName ?? McpServer.DefaultPipeName} ({toolCount} Tools Available){readOnlyTag}";
         }
 
         public static void Start(object projects, object system, string pipeName = McpServer.DefaultPipeName)

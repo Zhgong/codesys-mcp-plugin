@@ -891,5 +891,241 @@ namespace CodesysMcpTests
 
             Console.WriteLine($"    (Verified manager-backed Alarm/Trend/RuntimeTrace real-DLL contract across {checkedCount} CODESYS installation(s))");
         }
+
+        [TestMethod]
+        public void TestPreventiveDiagnostics_DuplicateInvisibleVariable()
+        {
+            var dupControls = new List<VisuControlSpec>
+            {
+                new VisuControlSpec
+                {
+                    type = "VisuFbGroupBox",
+                    properties = new Dictionary<string, object> { { "State variables.Invisible", "PLC_PRG.xHideDummy" } }
+                },
+                new VisuControlSpec
+                {
+                    type = "VisuFbWaitingCube",
+                    properties = new Dictionary<string, object> { { "state variables.invisible", "plc_prg.xhidedummy" } }
+                }
+            };
+            var warnings = new List<string>();
+            var hints = new List<string>();
+            CodesysOperations.AnalyzeVisuPreventiveDiagnostics(
+                CodesysOperations.BuildVisuDiagnosticSnapshots(dupControls), warnings, hints);
+            Assert.AreEqual(1, warnings.Count);
+            Assert.Contains("[duplicate-invisible]", warnings[0]);
+            Assert.Contains("PLC_PRG.xHideDummy", warnings[0]);
+            Assert.AreEqual(1, hints.Count);
+            Assert.Contains("xHide_", hints[0]);
+
+            var okControls = new List<VisuControlSpec>
+            {
+                new VisuControlSpec { type = "label", properties = new Dictionary<string, object> { { "State variables.Invisible", "PLC_PRG.xHide_1" } } },
+                new VisuControlSpec { type = "label", properties = new Dictionary<string, object> { { "State variables.Invisible", "PLC_PRG.xHide_2" } } },
+                new VisuControlSpec { type = "label", properties = new Dictionary<string, object> { { "State variables.Invisible", "FALSE" } } },
+                new VisuControlSpec { type = "label", properties = new Dictionary<string, object> { { "State variables.Invisible", "false" } } },
+                new VisuControlSpec { type = "label", properties = new Dictionary<string, object> { { "State variables.Invisible", "TRUE" } } },
+                new VisuControlSpec { type = "label", properties = new Dictionary<string, object> { { "State variables.Invisible", "true" } } }
+            };
+            var okWarnings = new List<string>();
+            var okHints = new List<string>();
+            CodesysOperations.AnalyzeVisuPreventiveDiagnostics(
+                CodesysOperations.BuildVisuDiagnosticSnapshots(okControls), okWarnings, okHints);
+            Assert.AreEqual(0, okWarnings.Count, "Distinct variables and TRUE/FALSE literals must not trigger duplicate-invisible warning.");
+            Assert.AreEqual(0, okHints.Count);
+        }
+
+        [TestMethod]
+        public void TestPreventiveDiagnostics_EmptyVisuFbGroup()
+        {
+            var emptyGroup = new List<VisuElementDiagnosticSnapshot>
+            {
+                new VisuElementDiagnosticSnapshot { label = "McpElem_1 (id=1)", typeName = "VisuFbGroup", repositoryTypeName = "VisuFbGroup", nestedElementCount = 0 }
+            };
+            var warnings = new List<string>();
+            var hints = new List<string>();
+            CodesysOperations.AnalyzeVisuPreventiveDiagnostics(emptyGroup, warnings, hints);
+            Assert.AreEqual(1, warnings.Count);
+            Assert.Contains("[empty-group]", warnings[0]);
+            Assert.AreEqual(1, hints.Count);
+            Assert.Contains("VisuFbGroupBox", hints[0]);
+
+            var okGroups = new List<VisuElementDiagnosticSnapshot>
+            {
+                new VisuElementDiagnosticSnapshot { label = "McpElem_2 (id=2)", typeName = "VisuFbGroupBox", repositoryTypeName = "VisuFbGroupBox", nestedElementCount = 0 },
+                new VisuElementDiagnosticSnapshot { label = "McpElem_3 (id=3)", typeName = "VisuFbGroup", repositoryTypeName = "VisuFbGroup", nestedElementCount = 2 }
+            };
+            var okWarnings = new List<string>();
+            var okHints = new List<string>();
+            CodesysOperations.AnalyzeVisuPreventiveDiagnostics(okGroups, okWarnings, okHints);
+            Assert.AreEqual(0, okWarnings.Count, "VisuFbGroupBox and non-empty VisuFbGroup must not trigger empty-group warning.");
+            Assert.AreEqual(0, okHints.Count);
+        }
+
+        [TestMethod]
+        public void TestPreventiveDiagnostics_UnconfiguredWebBrowser()
+        {
+            var badControls = new List<VisuControlSpec>
+            {
+                new VisuControlSpec { type = "VisuFbWebBrowser" },
+                new VisuControlSpec { type = "VisuFbWebBrowser", properties = new Dictionary<string, object> { { "Control variables.URL", "  " } } },
+                new VisuControlSpec { type = "VisuFbWebBrowser", properties = new Dictionary<string, object> { { "URL", "''" } } },
+                new VisuControlSpec { type = "VisuFbWebBrowser", properties = new Dictionary<string, object> { { "URL", "\"\"" } } }
+            };
+            var warnings = new List<string>();
+            var hints = new List<string>();
+            CodesysOperations.AnalyzeVisuPreventiveDiagnostics(
+                CodesysOperations.BuildVisuDiagnosticSnapshots(badControls), warnings, hints);
+            Assert.AreEqual(4, warnings.Count);
+            foreach (var w in warnings) Assert.Contains("[unconfigured-webbrowser]", w);
+            Assert.AreEqual(1, hints.Count, "Duplicate webbrowser hints should be deduplicated.");
+            Assert.Contains("Control variables.URL", hints[0]);
+
+            var okControls = new List<VisuControlSpec>
+            {
+                new VisuControlSpec { type = "VisuFbWebBrowser", properties = new Dictionary<string, object> { { "Control variables.URL", "PLC_PRG.sWebUrl" } } },
+                new VisuControlSpec { type = "VisuFbWebBrowser", properties = new Dictionary<string, object> { { "URL", "'https://example.com'" } } }
+            };
+            var okWarnings = new List<string>();
+            var okHints = new List<string>();
+            CodesysOperations.AnalyzeVisuPreventiveDiagnostics(
+                CodesysOperations.BuildVisuDiagnosticSnapshots(okControls), okWarnings, okHints);
+            Assert.AreEqual(0, okWarnings.Count, "Configured VisuFbWebBrowser must not trigger warning.");
+            Assert.AreEqual(0, okHints.Count);
+        }
+
+        [TestMethod]
+        public void TestPreventiveDiagnostics_CombinedAllThreeNonBlocking()
+        {
+            var combined = new List<VisuControlSpec>
+            {
+                new VisuControlSpec { type = "VisuFbGroup", properties = new Dictionary<string, object> { { "State variables.Invisible", "PLC_PRG.xShared" } } },
+                new VisuControlSpec { type = "VisuFbWebBrowser", properties = new Dictionary<string, object> { { "State variables.Invisible", "PLC_PRG.xShared" } } }
+            };
+            var warnings = new List<string>();
+            var hints = new List<string>();
+            CodesysOperations.AnalyzeVisuPreventiveDiagnostics(
+                CodesysOperations.BuildVisuDiagnosticSnapshots(combined), warnings, hints);
+            Assert.AreEqual(3, warnings.Count);
+            Assert.IsTrue(warnings.Exists(w => w.Contains("[duplicate-invisible]")));
+            Assert.IsTrue(warnings.Exists(w => w.Contains("[empty-group]")));
+            Assert.IsTrue(warnings.Exists(w => w.Contains("[unconfigured-webbrowser]")));
+            Assert.IsTrue(hints.Count == 3 && hints.Count <= McpFeedbackHelper.MaxHints);
+        }
+
+        [TestMethod]
+        public void TestConfigureWebVisuOfflineAndValidation()
+        {
+            var offlineRes = Call("{\"jsonrpc\":\"2.0\",\"id\":421,\"method\":\"tools/call\",\"params\":{\"name\":\"configure_webvisu\",\"arguments\":{}}}");
+            var resultObj = offlineRes["result"] as Dictionary<string, object>;
+            Assert.IsFalse(Convert.ToBoolean(resultObj["isError"]));
+            var content = (resultObj["content"] as ArrayList)[0] as Dictionary<string, object>;
+            var payload = _json.Deserialize<Dictionary<string, object>>(content["text"].ToString());
+            Assert.IsFalse(Convert.ToBoolean(payload["success"]));
+            Assert.Contains("offline", payload["message"].ToString());
+
+            var badStart = Call("{\"jsonrpc\":\"2.0\",\"id\":422,\"method\":\"tools/call\",\"params\":{\"name\":\"configure_webvisu\",\"arguments\":{\"start_visualization\":\"   \"}}}");
+            Assert.IsTrue(IsToolError(badStart), "Whitespace start_visualization must return an error.");
+
+            var badHtm = Call("{\"jsonrpc\":\"2.0\",\"id\":423,\"method\":\"tools/call\",\"params\":{\"name\":\"configure_webvisu\",\"arguments\":{\"htm_file_name\":\"\"}}}");
+            Assert.IsTrue(IsToolError(badHtm), "Empty htm_file_name must return an error.");
+
+            string aliasHint = McpFeedbackHelper.SuggestClosestTool("set_webvisu_start_page", McpServer.GetRegisteredToolNames());
+            Assert.Contains("configure_webvisu", aliasHint);
+        }
+
+        [TestMethod]
+        [STAThread]
+        public void TestWebVisuAndGroupRealDllContractIfInstalled()
+        {
+            string[] candidateRoots =
+            {
+                @"C:\Program Files (x86)\CODESYS 3.5.20.50\CODESYS",
+                @"C:\Program Files\CODESYS 3.5.22.20\CODESYS"
+            };
+
+            int checkedCount = 0;
+            foreach (var root in candidateRoots)
+            {
+                if (!System.IO.Directory.Exists(root)) continue;
+                var voFiles = System.IO.Directory.GetFiles(root, "VisualObject.plugin.dll", System.IO.SearchOption.AllDirectories);
+                var veFiles = System.IO.Directory.GetFiles(root, "VisualElem.plugin.dll", System.IO.SearchOption.AllDirectories);
+                if (voFiles.Length == 0 || veFiles.Length == 0) continue;
+
+                var index = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var dll in System.IO.Directory.GetFiles(root, "*.dll", System.IO.SearchOption.AllDirectories))
+                {
+                    if (dll.Contains("\\de\\") || dll.Contains("\\en\\") || dll.Contains("\\es\\") || dll.Contains("\\fr\\") ||
+                        dll.Contains("\\it\\") || dll.Contains("\\ja\\") || dll.Contains("\\pt-BR\\") || dll.Contains("\\ru\\") ||
+                        dll.Contains("\\tr\\") || dll.Contains("\\zh-CHS\\")) continue;
+                    string key = System.IO.Path.GetFileNameWithoutExtension(dll);
+                    if (!index.ContainsKey(key)) index[key] = dll;
+                }
+
+                ResolveEventHandler resolver = (s, e) =>
+                {
+                    try
+                    {
+                        string name = new System.Reflection.AssemblyName(e.Name).Name;
+                        if (index.TryGetValue(name, out string p)) return System.Reflection.Assembly.LoadFrom(p);
+                        if (index.TryGetValue(name + ".plugin", out string pp)) return System.Reflection.Assembly.LoadFrom(pp);
+                    }
+                    catch { }
+                    return null;
+                };
+
+                AppDomain.CurrentDomain.AssemblyResolve += resolver;
+                try
+                {
+                    var voAsm = System.Reflection.Assembly.LoadFrom(voFiles[0]);
+                    var webVisuType = voAsm.GetType("_3S.CoDeSys.VisualObject.WebVisualizationObject", true);
+
+                    Guid foundTypeGuid = Guid.Empty;
+                    foreach (var attr in webVisuType.GetCustomAttributesData())
+                    {
+                        if (attr.AttributeType.Name == "TypeGuidAttribute" && attr.ConstructorArguments.Count > 0)
+                        {
+                            Guid.TryParse(attr.ConstructorArguments[0].Value?.ToString(), out foundTypeGuid);
+                        }
+                    }
+                    Assert.AreEqual(new Guid("0FDBF158-1AE0-47d9-9269-CD84BE308E9D"), foundTypeGuid, $"WebVisualizationObject TypeGuid mismatch in {root}");
+
+                    var vsProp = webVisuType.GetProperty("ViewSettings");
+                    Assert.IsNotNull(vsProp, $"WebVisualizationObject.ViewSettings missing in {root}");
+
+                    var webVisuInst = Activator.CreateInstance(webVisuType, true);
+                    Assert.IsNotNull(webVisuInst, $"Failed to instantiate WebVisualizationObject in {root}");
+
+                    string applyErr;
+                    Assert.IsTrue(
+                        CodesysOperations.ApplyVisuClientSettingsToObject(webVisuInst, "VisuDemoStart", "demo_web", "VisuLogin", out applyErr),
+                        $"ApplyVisuClientSettingsToObject failed in {root}: {applyErr}");
+
+                    var readBack = new WebVisuConfigResult();
+                    Assert.IsTrue(
+                        CodesysOperations.ReadVisuClientSettingsFromObject(webVisuInst, readBack),
+                        $"ReadVisuClientSettingsFromObject failed in {root}");
+                    Assert.AreEqual("VisuDemoStart", readBack.startVisualization, $"StartVisu round-trip mismatch in {root}");
+                    Assert.AreEqual("demo_web", readBack.htmFileName, $"HtmFileName round-trip mismatch in {root}");
+                    Assert.AreEqual("VisuLogin", readBack.loginVisualization, $"LoginVisu round-trip mismatch in {root}");
+
+                    var veAsm = System.Reflection.Assembly.LoadFrom(veFiles[0]);
+                    var groupElemType = veAsm.GetType("_3S.CoDeSys.VisualElem.GenericVisualElem+VisualGroupElem", true);
+                    var nestedProp = groupElemType.GetProperty(
+                        "NestedElements",
+                        System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                    Assert.IsNotNull(nestedProp, $"VisualGroupElem.NestedElements missing in {root}");
+                    Assert.IsTrue(nestedProp.PropertyType.IsArray, $"VisualGroupElem.NestedElements should be an array in {root}");
+
+                    checkedCount++;
+                }
+                finally
+                {
+                    AppDomain.CurrentDomain.AssemblyResolve -= resolver;
+                }
+            }
+
+            Console.WriteLine($"    (Verified WebVisu/VisualGroupElem real-DLL contract across {checkedCount} CODESYS installation(s))");
+        }
     }
 }
