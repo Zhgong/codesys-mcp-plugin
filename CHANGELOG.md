@@ -2,6 +2,24 @@
 
 All notable changes to the `codesys-mcp-plugin` (CODESYS Native C# Stdio MCP Server) project will be documented in this file.
 
+## [1.13.0] - 2026-12-25
+
+### Added
+- **Online Boot Application on Active PLC (`create_boot_application`, #47)**:
+  - Upgraded `create_boot_application` to default to `mode="online"` writing the boot project directly to the currently logged-in PLC via `IScriptOnlineApplication.create_boot_application()` (with native `IOnlineApplication3.CreateBootProject()` fallback under `DeviceLogonWatchdog`), while retaining `mode="offline"` file export (with optional `output_path`).
+  - Returns structured `BootApplicationResult` (`applicationName`, `applicationState`, `isLoggedIn`, `invocationPath`, `outputPath`) and actionable `hints` when disconnected, missing a downloaded application, or missing an active project.
+  - Added `TryExtractScriptObjectName` (unwrapping `IExtendedObject<IScriptObject>.BaseObject.get_name()`), tool aliases (`create_boot_project`, `save_boot_application`, `boot_application`), dual-version `3.5.20.50`/`3.5.22.20` real-DLL contract test, and live `CODESYS 3.5.22.20` SoftPLC verification (`Application.app` / `Application.crc`).
+- **Optional Headless WebVisu Screenshot MCP Tool (`capture_webvisu_screenshot`, Tool #62, #44)**:
+  - Added pure C# zero-dependency CDP screenshot engine (`CodesysMcp/WebVisuScreenshotHelper.cs`, `.NET 4.8` `ClientWebSocket` + `HttpWebRequest`, running off the CODESYS UI thread).
+  - Registered as read-only (`readOnlyHint=true`, allowed under `CODESYS_MCP_READONLY=1`) with `http://`/`https://` URL validation, auto-detection of Edge/Chrome (`CODESYS_WEBVISU_BROWSER`, `CHROME_BIN`, `EDGE_BIN`, standard paths, `PATH`), 2.5s HTTP reachability pre-check, `#cdsRoot canvas[id^="cdsCanvas"]` readiness guard, guaranteed process/temp-profile cleanup, graceful degradation with actionable `hints`, and live `CODESYS 3.5.22.20` SoftPLC WebVisu verification.
+- **Task Configuration & Library Manager Inspection & Management (`get_task_configuration`, `configure_task`, `list_libraries`, Tools #63–#65, #48)**:
+  - Added `CodesysMcp/CodesysOperations.ProjectConfig.cs` with zero new compile-time dependencies (pure reflection over `IScriptTaskConfigObject`, `IScriptTaskObject`, `IScriptPouObjectCollection`, and `IScriptLibManObject2`, avoiding `CS0012` on `TaskConfig.dll` `KindOfTask`).
+  - Added read-only `get_task_configuration` (localized node support such as `Taskkonfiguration`) and `list_libraries` (reads `IScriptLibManObject2.references` with recursive `get_dependencies()` dedup, `include_system`, `filter`, and `get_libraries(bool)` string fallback).
+  - Added safe write `configure_task` (`create_if_missing`, cycle interval/unit parsing, priority `0..31`, task kind, idempotent `add_pou`, and `remove_pou` with writeable `IObjectManager` `TaskObject.POUs` fallback bypassing CODESYS `ScriptPouObjectList.remove` reference-equality bug); refuses edits while logged into a PLC.
+  - Added dual-version `3.5.20.50`/`3.5.22.20` real-DLL contract tests and live `CODESYS 3.5.22.20` IDE E2E verification (save/close/reopen persistence and `0` compile errors before and after revert).
+
+Total registered MCP tools: **65** (28 read-only). Automated test suite: **247 C# + 19 Python PASS** (dual-version `3.5.20.50` / `3.5.22.20` real-DLL contract tests included).
+
 ## [1.12.0] - 2026-12-25
 
 ### Added

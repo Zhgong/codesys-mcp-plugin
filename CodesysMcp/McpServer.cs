@@ -354,13 +354,13 @@ namespace CodesysMcp
                         },
                         instructions =
                             readOnlyBanner +
-                            "CODESYS Native MCP Server (61 tools). Key capability groups & workflows:\n" +
-                            "1. Project & Instances: get_project_info, list_codesys_instances, switch_codesys_instance, create_project, open_project, save_project, close_project, get_project_tree, get_devices, get_pou_list, get_tasks.\n" +
+                            "CODESYS Native MCP Server (65 tools). Key capability groups & workflows:\n" +
+                            "1. Project & Instances: get_project_info, list_codesys_instances, switch_codesys_instance, create_project, open_project, save_project, close_project, get_project_tree, get_devices, get_pou_list, get_task_configuration, configure_task, list_libraries.\n" +
                             "2. Code & Refactoring: read_pou, edit_pou (preferred for surgical block edits), write_pou (full replacement), create_pou, create_method, rename_pou, move_pou, delete_pou, search_code.\n" +
                             "3. Build & Diagnostics: compile_project, get_compiler_messages, get_ide_messages, get_ui_indicator_status, get_diagnostics_summary, export_log_snapshot.\n" +
                             "4. Online PLC & Testing: plc_login (mode=try_online_change|download, ensure_running=true), plc_logout, plc_control, get_online_status, read_variables, write_variable, write_struct, pulse_variable, wait_for_variable, force_variable.\n" +
                             "5. Trace & Waveforms: get_trace_info, add_trace_variable, control_trace, read_trace_data, analyze_trace.\n" +
-                            "6. Visualization (HMI): create_visualization (native controls: button, label, textfield, lamp, switches, bar_display, progress_bar, slider, meter/potentiometer/spin_control/combo_box/radio_button/frame/table/trend, vertex shapes line/polygon/polyline/bezier_curve via points=[[x,y],...], or raw VisuFb* names; auto-routes Colors/Color variables; supports frame_references & change_visu/open_dialog/close_dialog), edit_visualization (call without operations first for read-only id inventory, then add/update/delete; call plc_logout before editing Visu; emits non-blocking preventive warnings/hints for duplicate State variables.Invisible, empty VisuFbGroup, and unconfigured VisuFbWebBrowser), configure_webvisu (read/update WebVisu StartVisu/HtmFileName/LoginVisu; list_visualizations also exposes startVisualization read-only), inspect_visu_bindings.\n" +
+                            "6. Visualization (HMI): create_visualization (native controls: button, label, textfield, lamp, switches, bar_display, progress_bar, slider, meter/potentiometer/spin_control/combo_box/radio_button/frame/table/trend, vertex shapes line/polygon/polyline/bezier_curve via points=[[x,y],...], or raw VisuFb* names; auto-routes Colors/Color variables; supports frame_references & change_visu/open_dialog/close_dialog), edit_visualization (call without operations first for read-only id inventory, then add/update/delete; call plc_logout before editing Visu; emits non-blocking preventive warnings/hints for duplicate State variables.Invisible, empty VisuFbGroup, and unconfigured VisuFbWebBrowser), configure_webvisu (read/update WebVisu StartVisu/HtmFileName/LoginVisu; list_visualizations also exposes startVisualization read-only), capture_webvisu_screenshot (optional read-only headless Edge/Chrome CDP screenshot), inspect_visu_bindings.\n" +
                             "7. Mirror, Diff & Hot-Reload: Open projects are auto-mirrored one-way (CODESYS -> .st) into <project_dir>/.cds_mcp/src with git auto-commit on save (call get_project_info for mirrorDir; always edit via MCP tools, not .st files directly). Use get_diff, preview_diff, rollback_pou for safety, and reload_plugin for zero-restart DLL hot-reload."
                     }
                 };
@@ -692,7 +692,9 @@ namespace CodesysMcp
                     return new { success = createdProp != null, name = propName, parent = propParent };
                 case "create_boot_application":
                     string bootApp = args.ContainsKey("app_name") ? args["app_name"]?.ToString() : null;
-                    return new { success = true, message = CodesysOperations.CreateBootApplication(bootApp) };
+                    string bootMode = args.ContainsKey("mode") ? args["mode"]?.ToString() : null;
+                    string bootOutputPath = args.ContainsKey("output_path") ? args["output_path"]?.ToString() : null;
+                    return CodesysOperations.CreateBootApplication(bootApp, bootMode, bootOutputPath);
 
                 case "get_online_status":
                     return CodesysOperations.GetOnlineStatus();
@@ -1101,6 +1103,43 @@ namespace CodesysMcp
                     string capPath = args.ContainsKey("output_path") ? args["output_path"]?.ToString() : null;
                     int capMaxW = args.ContainsKey("max_width") && args["max_width"] != null ? Convert.ToInt32(args["max_width"]) : 0;
                     return CodesysOperations.CaptureIdeScreenshot(capPath, capMaxW);
+
+                case "capture_webvisu_screenshot":
+                    string wvUrl = args.ContainsKey("url") ? args["url"]?.ToString() : null;
+                    string wvOut = args.ContainsKey("output_path") ? args["output_path"]?.ToString() : null;
+                    int wvWidth = args.ContainsKey("width") && args["width"] != null ? Convert.ToInt32(args["width"]) : WebVisuScreenshotHelper.DefaultWidth;
+                    int wvHeight = args.ContainsKey("height") && args["height"] != null ? Convert.ToInt32(args["height"]) : WebVisuScreenshotHelper.DefaultHeight;
+                    int wvTimeout = args.ContainsKey("timeout_ms") && args["timeout_ms"] != null ? Convert.ToInt32(args["timeout_ms"]) : WebVisuScreenshotHelper.DefaultTimeoutMs;
+                    int wvSettle = args.ContainsKey("settle_ms") && args["settle_ms"] != null ? Convert.ToInt32(args["settle_ms"]) : WebVisuScreenshotHelper.DefaultSettleMs;
+                    bool wvClipRoot = args.ContainsKey("clip_root") && args["clip_root"] != null && Convert.ToBoolean(args["clip_root"]);
+                    string wvBrowser = args.ContainsKey("browser_path") ? args["browser_path"]?.ToString() : null;
+                    return CodesysOperations.CaptureWebVisuScreenshot(wvUrl, wvOut, wvWidth, wvHeight, wvTimeout, wvSettle, wvClipRoot, wvBrowser);
+
+                case "get_task_configuration":
+                    string tcApp = args.ContainsKey("app_name") ? args["app_name"]?.ToString() : null;
+                    string tcTask = args.ContainsKey("task_name") ? args["task_name"]?.ToString() : null;
+                    return CodesysOperations.GetTaskConfiguration(tcApp, tcTask);
+
+                case "configure_task":
+                    string cfgTaskName = args.ContainsKey("task_name") ? args["task_name"]?.ToString() : null;
+                    string cfgTaskApp = args.ContainsKey("app_name") ? args["app_name"]?.ToString() : null;
+                    bool cfgCreate = args.ContainsKey("create_if_missing") && args["create_if_missing"] != null && Convert.ToBoolean(args["create_if_missing"]);
+                    string cfgInterval = args.ContainsKey("interval") ? args["interval"]?.ToString() : null;
+                    string cfgUnit = args.ContainsKey("interval_unit") ? args["interval_unit"]?.ToString() : null;
+                    string cfgPrio = args.ContainsKey("priority") ? args["priority"]?.ToString() : null;
+                    string cfgKind = args.ContainsKey("kind") ? args["kind"]?.ToString() : null;
+                    string cfgAddPou = args.ContainsKey("add_pou") ? args["add_pou"]?.ToString() : null;
+                    string cfgPouComment = args.ContainsKey("pou_comment") ? args["pou_comment"]?.ToString() : null;
+                    string cfgRemovePou = args.ContainsKey("remove_pou") ? args["remove_pou"]?.ToString() : null;
+                    bool cfgValidatePou = !args.ContainsKey("validate_pou") || args["validate_pou"] == null || Convert.ToBoolean(args["validate_pou"]);
+                    return CodesysOperations.ConfigureTask(cfgTaskName, cfgTaskApp, cfgCreate, cfgInterval, cfgUnit, cfgPrio, cfgKind, cfgAddPou, cfgPouComment, cfgRemovePou, cfgValidatePou);
+
+                case "list_libraries":
+                    string libApp = args.ContainsKey("app_name") ? args["app_name"]?.ToString() : null;
+                    bool libRec = args.ContainsKey("recursive") && args["recursive"] != null && Convert.ToBoolean(args["recursive"]);
+                    bool libSys = !args.ContainsKey("include_system") || args["include_system"] == null || Convert.ToBoolean(args["include_system"]);
+                    string libFilter = args.ContainsKey("filter") ? args["filter"]?.ToString() : null;
+                    return CodesysOperations.ListLibraries(libApp, libRec, libSys, libFilter);
 
                 case "control_trace":
                     string ctName = args.ContainsKey("trace_name") && !string.IsNullOrEmpty(args["trace_name"]?.ToString())

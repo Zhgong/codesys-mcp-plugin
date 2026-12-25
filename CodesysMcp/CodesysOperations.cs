@@ -830,9 +830,9 @@ namespace CodesysMcp
             });
         }
 
-        public static string CreateBootApplication(string appName = null)
+        public static BootApplicationResult CreateBootApplication(string appName = null, string mode = null, string outputPath = null)
         {
-            return CodesysOnlineHelper.CreateBootApplication(appName);
+            return CodesysOnlineHelper.CreateBootApplication(appName, mode, outputPath);
         }
 
         public static OnlineStatusResult GetOnlineStatus()
@@ -1123,6 +1123,20 @@ namespace CodesysMcp
         public static IdeScreenshotResult CaptureIdeScreenshot(string outputPath = null, int maxWidth = 0)
         {
             return CodesysIdeUiHelper.CaptureIdeScreenshot(outputPath, maxWidth);
+        }
+
+        public static WebVisuScreenshotResult CaptureWebVisuScreenshot(
+            string url = null,
+            string outputPath = null,
+            int width = WebVisuScreenshotHelper.DefaultWidth,
+            int height = WebVisuScreenshotHelper.DefaultHeight,
+            int timeoutMs = WebVisuScreenshotHelper.DefaultTimeoutMs,
+            int settleMs = WebVisuScreenshotHelper.DefaultSettleMs,
+            bool clipRoot = false,
+            string browserPath = null)
+        {
+            return WebVisuScreenshotHelper.CaptureWebVisuScreenshot(
+                url, outputPath, width, height, timeoutMs, settleMs, clipRoot, browserPath);
         }
 
         public static TraceControlResult ControlTrace(

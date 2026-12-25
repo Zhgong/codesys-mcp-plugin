@@ -134,7 +134,8 @@ namespace CodesysMcpTests
                 typeof(PouOrganizationTests),
                 typeof(InstanceRegistryTests),
                 typeof(VisuHelperTests),
-                typeof(ReadOnlyModeTests)
+                typeof(ReadOnlyModeTests),
+                typeof(ProjectConfigTests)
             };
 
             int passed = 0;

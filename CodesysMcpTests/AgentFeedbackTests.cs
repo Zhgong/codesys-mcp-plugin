@@ -90,7 +90,7 @@ namespace CodesysMcpTests
             var res = Call("{\"jsonrpc\": \"2.0\", \"id\": 803, \"method\": \"tools/list\", \"params\": {}}");
             var resultObj = res["result"] as Dictionary<string, object>;
             var tools = resultObj["tools"] as System.Collections.ArrayList;
-            Assert.AreEqual(61, tools.Count);
+            Assert.AreEqual(65, tools.Count);
 
             var missing = new List<string>();
             foreach (Dictionary<string, object> tool in tools)

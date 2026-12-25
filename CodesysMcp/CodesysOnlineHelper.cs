@@ -118,6 +118,19 @@ namespace CodesysMcp
         public string message { get; set; }
     }
 
+    public class BootApplicationResult
+    {
+        public bool success { get; set; }
+        public string mode { get; set; } = "online";
+        public string applicationName { get; set; }
+        public string applicationState { get; set; }
+        public bool isLoggedIn { get; set; }
+        public string outputPath { get; set; }
+        public string invocationPath { get; set; }
+        public string message { get; set; }
+        public List<string> hints { get; set; } = new List<string>();
+    }
+
     public static partial class CodesysOnlineHelper
     {
         private static object _cachedOnlineApp;
@@ -867,17 +880,335 @@ namespace CodesysMcp
             }, 120000);
         }
 
-        public static string CreateBootApplication(string appName = null)
+        public static string NormalizeBootApplicationMode(string mode, string outputPath)
         {
+            string trimmedMode = string.IsNullOrWhiteSpace(mode) ? null : mode.Trim().ToLowerInvariant();
+            string trimmedOutputPath = string.IsNullOrWhiteSpace(outputPath) ? null : outputPath.Trim();
+
+            if (trimmedMode == null)
+            {
+                return trimmedOutputPath != null ? "offline" : "online";
+            }
+
+            if (trimmedMode == "online")
+            {
+                if (trimmedOutputPath != null)
+                {
+                    throw new ArgumentException("Parameter 'output_path' is only valid when mode='offline'. Omit 'output_path' for online boot application creation or pass mode='offline'.");
+                }
+                return "online";
+            }
+
+            if (trimmedMode == "offline")
+            {
+                return "offline";
+            }
+
+            throw new ArgumentException($"Invalid mode '{mode}'. Supported values: 'online', 'offline'.");
+        }
+
+        public static BootApplicationResult InvokeOnlineCreateBootApplication(object onlineApp, string appName = null, Action<Action> dialogGuard = null)
+        {
+            var res = new BootApplicationResult
+            {
+                mode = "online",
+                applicationName = appName
+            };
+
+            if (onlineApp == null)
+            {
+                res.success = false;
+                res.isLoggedIn = false;
+                res.applicationState = "Offline";
+                res.message = "Not logged in to any active PLC/SoftPLC application.";
+                res.hints = McpFeedbackHelper.TrimHints(new List<string>
+                {
+                    "Call plc_login(mode=\"download\", ensure_running=true) first, then retry create_boot_application().",
+                    "To export an offline boot project file without connecting to a PLC, pass mode=\"offline\" (and optional output_path)."
+                }).ToList();
+                return res;
+            }
+
+            var isLoggedVal = GetMemberValue(onlineApp, "is_logged_in") ?? GetMemberValue(onlineApp, "IsLoggedIn");
+            bool isLoggedIn = isLoggedVal != null && Convert.ToBoolean(isLoggedVal);
+            string appState = (GetMemberValue(onlineApp, "application_state") ?? GetMemberValue(onlineApp, "ApplicationState"))?.ToString() ?? "Unknown";
+
+            res.isLoggedIn = isLoggedIn;
+            res.applicationState = appState;
+
+            if (!isLoggedIn)
+            {
+                res.success = false;
+                res.message = $"PLC online application is not logged in (state: {appState}). Cannot create online boot application.";
+                res.hints = McpFeedbackHelper.TrimHints(new List<string>
+                {
+                    "Call plc_login(mode=\"download\", ensure_running=true) to log in and download first, then retry create_boot_application().",
+                    "If you want an offline boot application file instead, call create_boot_application(mode=\"offline\", output_path=\"...\")."
+                }).ToList();
+                return res;
+            }
+
+            if (string.Equals(appState, "none", StringComparison.OrdinalIgnoreCase))
+            {
+                res.success = false;
+                res.message = "No application is downloaded on the target PLC (applicationState='none'). Cannot create boot application.";
+                res.hints = McpFeedbackHelper.TrimHints(new List<string>
+                {
+                    "Download the application first via plc_login(mode=\"download\", ensure_running=true), then call create_boot_application()."
+                }).ToList();
+                return res;
+            }
+
+            Action<Action> run = dialogGuard ?? (a => a());
+            Exception lastError = null;
+            bool foundAnyMethod = false;
+            string appSuffix = string.IsNullOrEmpty(appName) ? string.Empty : $" for '{appName}'";
+
+            var scriptMethod = onlineApp.GetType().GetMethod("create_boot_application", BindingFlags.Public | BindingFlags.Instance, null, Type.EmptyTypes, null);
+            if (scriptMethod != null)
+            {
+                foundAnyMethod = true;
+                try
+                {
+                    run(() => scriptMethod.Invoke(onlineApp, null));
+                    res.success = true;
+                    res.invocationPath = "IScriptOnlineApplication.create_boot_application";
+                    string refreshedState = (GetMemberValue(onlineApp, "application_state") ?? GetMemberValue(onlineApp, "ApplicationState"))?.ToString();
+                    if (!string.IsNullOrEmpty(refreshedState)) res.applicationState = refreshedState;
+                    res.message = $"Boot application created on active PLC{appSuffix} (state: {res.applicationState}).";
+                    return res;
+                }
+                catch (Exception ex)
+                {
+                    lastError = (ex is TargetInvocationException tie && tie.InnerException != null) ? tie.InnerException : ex;
+                }
+            }
+
+            object rawApp = null;
+            try
+            {
+                var getRawAppMethod = onlineApp.GetType().GetMethod("get_Application", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance, null, Type.EmptyTypes, null);
+                if (getRawAppMethod != null)
+                {
+                    rawApp = getRawAppMethod.Invoke(onlineApp, null);
+                }
+            }
+            catch (Exception ex)
+            {
+                if (lastError == null)
+                {
+                    lastError = (ex is TargetInvocationException tie && tie.InnerException != null) ? tie.InnerException : ex;
+                }
+            }
+
+            object nativeTarget = rawApp ?? onlineApp;
+            var nativeMethod = nativeTarget.GetType().GetMethod("CreateBootProject", BindingFlags.Public | BindingFlags.Instance, null, Type.EmptyTypes, null);
+            if (nativeMethod == null && rawApp != null)
+            {
+                nativeTarget = onlineApp;
+                nativeMethod = onlineApp.GetType().GetMethod("CreateBootProject", BindingFlags.Public | BindingFlags.Instance, null, Type.EmptyTypes, null);
+            }
+
+            if (nativeMethod != null)
+            {
+                foundAnyMethod = true;
+                try
+                {
+                    run(() => nativeMethod.Invoke(nativeTarget, null));
+                    res.success = true;
+                    res.invocationPath = "IOnlineApplication3.CreateBootProject";
+                    string refreshedState = (GetMemberValue(onlineApp, "application_state") ?? GetMemberValue(onlineApp, "ApplicationState"))?.ToString();
+                    if (!string.IsNullOrEmpty(refreshedState)) res.applicationState = refreshedState;
+                    res.message = $"Boot application created on active PLC via native IOnlineApplication3{appSuffix} (state: {res.applicationState}).";
+                    return res;
+                }
+                catch (Exception ex)
+                {
+                    lastError = (ex is TargetInvocationException tie && tie.InnerException != null) ? tie.InnerException : ex;
+                }
+            }
+
+            res.success = false;
+            if (lastError != null)
+            {
+                res.message = $"Failed to create online boot application{appSuffix}: {lastError.Message}";
+            }
+            else if (!foundAnyMethod)
+            {
+                res.message = $"Online application type '{onlineApp.GetType().FullName}' does not expose create_boot_application() or CreateBootProject().";
+            }
+            else
+            {
+                res.message = $"Failed to create online boot application{appSuffix}.";
+            }
+
+            res.hints = McpFeedbackHelper.TrimHints(new List<string>
+            {
+                "Verify the PLC connection and runtime state via get_online_status().",
+                "Ensure the project is compiled and downloaded with plc_login(mode=\"download\", ensure_running=true), then retry.",
+                "To generate offline boot project files on disk instead, call create_boot_application(mode=\"offline\", output_path=\"...\")."
+            }).ToList();
+            return res;
+        }
+
+        public static string TryExtractScriptObjectName(object obj)
+        {
+            if (obj == null) return null;
+
+            try
+            {
+                if (obj is IScriptObject scriptObj)
+                {
+                    string n = scriptObj.get_name();
+                    if (!string.IsNullOrWhiteSpace(n)) return n;
+                }
+                else if (obj is IExtendedObject<IScriptObject> extObj && extObj.BaseObject != null)
+                {
+                    string n = extObj.BaseObject.get_name();
+                    if (!string.IsNullOrWhiteSpace(n)) return n;
+                }
+            }
+            catch { }
+
+            try
+            {
+                var baseObj = obj.GetType().GetProperty("BaseObject")?.GetValue(obj, null);
+                if (baseObj != null && !ReferenceEquals(baseObj, obj))
+                {
+                    string nested = TryExtractScriptObjectName(baseObj);
+                    if (!string.IsNullOrWhiteSpace(nested)) return nested;
+                }
+            }
+            catch { }
+
+            string direct = GetMemberValue(obj, "get_name")?.ToString()
+                ?? GetMemberValue(obj, "name")?.ToString()
+                ?? GetMemberValue(obj, "Name")?.ToString();
+            return string.IsNullOrWhiteSpace(direct) ? null : direct;
+        }
+
+        public static BootApplicationResult CreateBootApplication(string appName = null, string mode = null, string outputPath = null)
+        {
+            string normalizedMode = NormalizeBootApplicationMode(mode, outputPath);
+            string trimmedOutputPath = string.IsNullOrWhiteSpace(outputPath) ? null : outputPath.Trim();
+
             return CodesysContext.RunOnPrimaryThread(() =>
             {
                 var proj = CodesysContext.PrimaryProject;
-                if (proj == null) throw new InvalidOperationException("No active project open.");
-
-                _3S.CoDeSys.ScriptEngine.BasicFunctionality.IScriptApplication app = null;
-                if (!string.IsNullOrEmpty(appName))
+                if (proj == null)
                 {
-                    var ext = CodesysOperations.FindObjectByName(appName);
+                    return new BootApplicationResult
+                    {
+                        success = false,
+                        mode = normalizedMode,
+                        isLoggedIn = false,
+                        applicationState = "Offline",
+                        outputPath = trimmedOutputPath,
+                        message = "No active CODESYS project is currently open.",
+                        hints = McpFeedbackHelper.TrimHints(new List<string>
+                        {
+                            "Open a CODESYS project first with open_project(path=\"...\")."
+                        }).ToList()
+                    };
+                }
+
+                string resolvedAppName = string.IsNullOrWhiteSpace(appName) ? null : appName.Trim();
+                if (resolvedAppName == null)
+                {
+                    try
+                    {
+                        resolvedAppName = TryExtractScriptObjectName(proj.active_application);
+                    }
+                    catch { }
+                }
+
+                if (normalizedMode == "online")
+                {
+                    object onlineApp = null;
+                    if (_cachedOnlineApp != null)
+                    {
+                        bool reuseCached = true;
+                        if (!string.IsNullOrWhiteSpace(appName))
+                        {
+                            try
+                            {
+                                var cachedAppObj = GetMemberValue(_cachedOnlineApp, "application")
+                                    ?? GetMemberValue(_cachedOnlineApp, "get_application");
+                                string cachedAppName = TryExtractScriptObjectName(cachedAppObj);
+                                if (string.IsNullOrEmpty(cachedAppName) || !string.Equals(cachedAppName, appName.Trim(), StringComparison.OrdinalIgnoreCase))
+                                {
+                                    reuseCached = false;
+                                }
+                            }
+                            catch
+                            {
+                                reuseCached = false;
+                            }
+                        }
+
+                        if (reuseCached)
+                        {
+                            try
+                            {
+                                var loggedVal = GetMemberValue(_cachedOnlineApp, "is_logged_in") ?? GetMemberValue(_cachedOnlineApp, "IsLoggedIn");
+                                bool logged = loggedVal != null && Convert.ToBoolean(loggedVal);
+                                if (logged)
+                                {
+                                    onlineApp = _cachedOnlineApp;
+                                }
+                            }
+                            catch { }
+                        }
+                    }
+
+                    if (onlineApp == null && CodesysContext.Online != null)
+                    {
+                        try
+                        {
+                            onlineApp = GetOrCreateOnlineApp(string.IsNullOrWhiteSpace(appName) ? null : appName.Trim());
+                        }
+                        catch (FileNotFoundException fnf)
+                        {
+                            return new BootApplicationResult
+                            {
+                                success = false,
+                                mode = "online",
+                                applicationName = resolvedAppName,
+                                isLoggedIn = false,
+                                applicationState = "Unknown",
+                                message = fnf.Message,
+                                hints = McpFeedbackHelper.TrimHints(new List<string>
+                                {
+                                    "Call get_project_tree() to inspect available application names, or omit app_name to use the active application."
+                                }).ToList()
+                            };
+                        }
+                        catch
+                        {
+                            onlineApp = null;
+                        }
+                    }
+
+                    var creds = ResolveDeviceCredentials();
+                    int win32ThreadId = DeviceLogonWatchdog.GetCurrentThreadId();
+                    Action<Action> dialogGuard = action =>
+                    {
+                        using (new DeviceLogonWatchdog(win32ThreadId, creds.Username, creds.Password, confirmGenericPrompts: true))
+                        {
+                            action();
+                        }
+                    };
+
+                    var onlineResult = InvokeOnlineCreateBootApplication(onlineApp, resolvedAppName, dialogGuard);
+                    CodesysContext.LogToIde($"create_boot_application(online): success={onlineResult.success}, path={onlineResult.invocationPath}, msg={onlineResult.message}");
+                    return onlineResult;
+                }
+
+                // Offline boot application file export
+                _3S.CoDeSys.ScriptEngine.BasicFunctionality.IScriptApplication app = null;
+                if (!string.IsNullOrWhiteSpace(appName))
+                {
+                    var ext = CodesysOperations.FindObjectByName(appName.Trim());
                     if (ext != null)
                     {
                         app = CodesysOperations.GetExtension<_3S.CoDeSys.ScriptEngine.BasicFunctionality.IScriptApplication>(ext);
@@ -898,11 +1229,70 @@ namespace CodesysMcp
                     catch { }
                 }
 
-                if (app == null) throw new InvalidOperationException("Could not resolve active application to create boot project.");
+                if (app == null)
+                {
+                    return new BootApplicationResult
+                    {
+                        success = false,
+                        mode = "offline",
+                        applicationName = resolvedAppName,
+                        outputPath = trimmedOutputPath,
+                        message = "Could not resolve active application to create offline boot project.",
+                        hints = McpFeedbackHelper.TrimHints(new List<string>
+                        {
+                            "Call get_project_tree() to verify an application exists in the active project, or pass a valid app_name."
+                        }).ToList()
+                    };
+                }
 
-                app.create_boot_application(null);
-                CodesysContext.LogToIde("create_boot_application: Successfully created boot project for application");
-                return "Boot application created successfully.";
+                try
+                {
+                    if (trimmedOutputPath != null)
+                    {
+                        string parentDir = Path.GetDirectoryName(trimmedOutputPath);
+                        if (!string.IsNullOrEmpty(parentDir) && !Directory.Exists(parentDir))
+                        {
+                            Directory.CreateDirectory(parentDir);
+                        }
+                    }
+
+                    var creds = ResolveDeviceCredentials();
+                    int win32ThreadId = DeviceLogonWatchdog.GetCurrentThreadId();
+                    using (new DeviceLogonWatchdog(win32ThreadId, creds.Username, creds.Password, confirmGenericPrompts: true))
+                    {
+                        app.create_boot_application(trimmedOutputPath);
+                    }
+
+                    CodesysContext.LogToIde($"create_boot_application(offline): Successfully created boot project{(trimmedOutputPath != null ? $" at '{trimmedOutputPath}'" : string.Empty)}");
+                    return new BootApplicationResult
+                    {
+                        success = true,
+                        mode = "offline",
+                        applicationName = resolvedAppName,
+                        outputPath = trimmedOutputPath,
+                        invocationPath = "IScriptApplication.create_boot_application",
+                        message = trimmedOutputPath != null
+                            ? $"Offline boot application exported to '{trimmedOutputPath}'."
+                            : "Offline boot application created successfully."
+                    };
+                }
+                catch (Exception ex)
+                {
+                    var inner = (ex is TargetInvocationException tie && tie.InnerException != null) ? tie.InnerException : ex;
+                    CodesysContext.LogToIde($"[ERROR] create_boot_application(offline) failed: {inner.Message}");
+                    return new BootApplicationResult
+                    {
+                        success = false,
+                        mode = "offline",
+                        applicationName = resolvedAppName,
+                        outputPath = trimmedOutputPath,
+                        message = $"Failed to create offline boot application: {inner.Message}",
+                        hints = McpFeedbackHelper.TrimHints(new List<string>
+                        {
+                            "Ensure the project compiles cleanly via compile_project() and output_path is writable."
+                        }).ToList()
+                    };
+                }
             }, 120000);
         }
 

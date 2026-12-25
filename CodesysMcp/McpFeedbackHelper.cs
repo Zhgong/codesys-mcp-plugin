@@ -34,7 +34,23 @@ namespace CodesysMcp
                 { "set_webvisu_start_page", "configure_webvisu(start_visualization=\"...\")" },
                 { "get_webvisu_config", "configure_webvisu()" },
                 { "set_start_visualization", "configure_webvisu(start_visualization=\"...\")" },
-                { "get_webvisu_start_page", "configure_webvisu()" }
+                { "get_webvisu_start_page", "configure_webvisu()" },
+                { "create_boot_project", "create_boot_application()" },
+                { "save_boot_application", "create_boot_application()" },
+                { "boot_application", "create_boot_application()" },
+                { "webvisu_screenshot", "capture_webvisu_screenshot()" },
+                { "screenshot_webvisu", "capture_webvisu_screenshot()" },
+                { "capture_webvisu", "capture_webvisu_screenshot()" },
+                { "get_tasks", "get_task_configuration()" },
+                { "list_tasks", "get_task_configuration()" },
+                { "get_task_config", "get_task_configuration()" },
+                { "update_task", "configure_task(task_name=\"...\", ...)" },
+                { "edit_task", "configure_task(task_name=\"...\", ...)" },
+                { "add_pou_to_task", "configure_task(task_name=\"...\", add_pou=\"...\")" },
+                { "set_task_interval", "configure_task(task_name=\"...\", interval=\"...\")" },
+                { "get_libraries", "list_libraries()" },
+                { "list_library_manager", "list_libraries()" },
+                { "get_library_manager", "list_libraries()" }
             };
 
         public static string SuggestClosestTool(string unknownTool, IEnumerable<string> registeredTools)

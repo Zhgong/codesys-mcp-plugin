@@ -146,7 +146,7 @@ namespace CodesysMcpTests
         {
             string version = CodesysIdeUiHelper.GetServerVersion();
             Assert.IsNotNull(version, "Server version should not be null");
-            Assert.AreEqual("1.12.0", version, "Version should match assembly and VERSION file (1.12.0)");
+            Assert.AreEqual("1.13.0", version, "Version should match assembly and VERSION file (1.13.0)");
         }
 
         [TestMethod]

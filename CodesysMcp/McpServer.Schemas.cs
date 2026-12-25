@@ -39,7 +39,10 @@ namespace CodesysMcp
             "list_codesys_instances",
             "list_visualizations",
             "export_visu_xml",
-            "inspect_visu_bindings"
+            "inspect_visu_bindings",
+            "capture_webvisu_screenshot",
+            "get_task_configuration",
+            "list_libraries"
         };
 
         private static readonly HashSet<string> DestructiveTools = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -73,7 +76,8 @@ namespace CodesysMcp
             "switch_codesys_instance",
             "setup_plc_logger",
             "setup_device_logger",
-            "configure_webvisu"
+            "configure_webvisu",
+            "configure_task"
         };
 
         public static ToolAnnotationInfo GetToolAnnotation(string toolName)
@@ -594,13 +598,15 @@ namespace CodesysMcp
                 new
                 {
                     name = "create_boot_application",
-                    description = "Create and save an offline boot application (boot project) so the PLC/SoftPLC can run autonomously upon boot/power cycle.",
+                    description = "Create a boot application so the PLC/SoftPLC persists and starts the application automatically on boot/restart. Defaults to mode='online' (writes boot project directly to the currently logged-in PLC via IScriptOnlineApplication.create_boot_application / IOnlineApplication3.CreateBootProject); pass mode='offline' (with optional output_path) to export offline boot project files to disk.",
                     inputSchema = new
                     {
                         type = "object",
                         properties = new
                         {
-                            app_name = new { type = "string", description = "Optional application name. If omitted, uses active application." }
+                            app_name = new { type = "string", description = "Optional application name. If omitted, uses the active application." },
+                            mode = new { type = "string", description = "'online' (default) writes the boot application to the currently logged-in PLC; 'offline' exports boot project files to disk. Inferred as 'offline' if omitted while output_path is set.", @enum = new[] { "online", "offline" } },
+                            output_path = new { type = "string", description = "Optional target file path (e.g. 'C:\\temp\\Application.app') for mode='offline'. Not allowed when mode='online'." }
                         }
                     }
                 },
@@ -1211,6 +1217,80 @@ new
                             htm_file_name = new { type = "string", description = "Optional HTM start file base name without extension (e.g. 'webvisu')." },
                             login_visualization = new { type = "string", description = "Optional LoginVisu visualization name (pass empty string '' to clear)." },
                             validate_target = new { type = "boolean", description = "Validate that start_visualization exists in the active project before committing (default: true)." }
+                        }
+                    }
+                },
+                new
+                {
+                    name = "capture_webvisu_screenshot",
+                    description = "Optional read-only helper that captures a PNG screenshot of a live CODESYS WebVisu page via headless Microsoft Edge or Google Chrome CDP (zero external dependencies). Degrades gracefully with actionable hints when no Chromium browser is installed or the WebVisu endpoint is unreachable.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            url = new { type = "string", description = "Optional WebVisu URL (only http:// or https:// allowed; default: 'http://localhost:8080/webvisu.htm')." },
+                            output_path = new { type = "string", description = "Optional destination .png path (defaults to %TEMP%\\codesys_webvisu_YYYYMMDD_HHmmss.png)." },
+                            width = new { type = "integer", description = "Optional viewport width in px (320-3840, default: 1024)." },
+                            height = new { type = "integer", description = "Optional viewport height in px (240-2160, default: 768)." },
+                            timeout_ms = new { type = "integer", description = "Optional max wait time in ms for WebVisu canvas rendering (1000-60000, default: 15000)." },
+                            settle_ms = new { type = "integer", description = "Optional extra settle time in ms after canvas becomes ready (0-10000, default: 500)." },
+                            clip_root = new { type = "boolean", description = "Optional: clip screenshot to #cdsRoot / primary canvas (default: false)." },
+                            browser_path = new { type = "string", description = "Optional explicit path to msedge.exe or chrome.exe (defaults to auto-detection via CODESYS_WEBVISU_BROWSER / CHROME_BIN / EDGE_BIN / standard paths / PATH)." }
+                        }
+                    }
+                },
+                new
+                {
+                    name = "get_task_configuration",
+                    description = "Inspect the active application's Task Configuration (read-only), returning each task's kind, priority, cycle interval/unit, watchdog settings, core binding, and ordered POU calls.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            app_name = new { type = "string", description = "Optional application name (defaults to the active application)." },
+                            task_name = new { type = "string", description = "Optional task name filter (case-insensitive)." }
+                        }
+                    }
+                },
+                new
+                {
+                    name = "configure_task",
+                    description = "Safely update (or create) an IEC task in Task Configuration: update cycle interval/unit, priority (0-31), task kind, or attach/remove POU calls (idempotent add_pou). Refuses modifications while logged into a PLC.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            task_name = new { type = "string", description = "Target task name (e.g. 'MainTask')." },
+                            app_name = new { type = "string", description = "Optional application name (defaults to the active application)." },
+                            create_if_missing = new { type = "boolean", description = "Create the task if it does not exist (default: false)." },
+                            interval = new { type = "string", description = "Optional cycle interval: e.g. '20ms', 't#50ms', '500us', '2s', or positive number paired with interval_unit." },
+                            interval_unit = new { type = "string", description = "Optional interval unit: 'us', 'ms', or 's'.", @enum = new[] { "us", "ms", "s" } },
+                            priority = new { type = "string", description = "Optional task priority integer string ('0' highest to '31' lowest)." },
+                            kind = new { type = "string", description = "Optional task kind.", @enum = new[] { "Cyclic", "Freewheeling", "Event", "ExternalEvent", "Status", "ParentSynchron" } },
+                            add_pou = new { type = "string", description = "Optional POU or dotted library call to attach (idempotent, e.g. 'PLC_PRG' or 'VisuElems.Visu_Prg')." },
+                            pou_comment = new { type = "string", description = "Optional comment for add_pou." },
+                            remove_pou = new { type = "string", description = "Optional attached POU name to remove from this task." },
+                            validate_pou = new { type = "boolean", description = "Validate that non-dotted add_pou exists in the active project (default: true)." }
+                        },
+                        required = new[] { "task_name" }
+                    }
+                },
+                new
+                {
+                    name = "list_libraries",
+                    description = "List referenced libraries in the active application's Library Manager (read-only), including placeholders, default/effective resolutions, namespaces, managed library versions, and system library flags.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            app_name = new { type = "string", description = "Optional application name (defaults to the active application)." },
+                            recursive = new { type = "boolean", description = "Include transitive library dependencies (default: false)." },
+                            include_system = new { type = "boolean", description = "Include system libraries (default: true)." },
+                            filter = new { type = "string", description = "Optional case-insensitive substring filter over library name, namespace, placeholder, resolution, title, or company." }
                         }
                     }
                 },

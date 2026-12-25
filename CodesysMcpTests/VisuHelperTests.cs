@@ -1127,5 +1127,157 @@ namespace CodesysMcpTests
 
             Console.WriteLine($"    (Verified WebVisu/VisualGroupElem real-DLL contract across {checkedCount} CODESYS installation(s))");
         }
+
+        [TestMethod]
+        public void TestWebVisuScreenshotUrlAndOptionsValidation()
+        {
+            Assert.AreEqual(WebVisuScreenshotHelper.DefaultWebVisuUrl, WebVisuScreenshotHelper.NormalizeAndValidateUrl(null));
+            Assert.AreEqual(WebVisuScreenshotHelper.DefaultWebVisuUrl, WebVisuScreenshotHelper.NormalizeAndValidateUrl("   "));
+            Assert.AreEqual("http://127.0.0.1:8080/webvisu.htm", WebVisuScreenshotHelper.NormalizeAndValidateUrl("http://127.0.0.1:8080/webvisu.htm"));
+            Assert.AreEqual("https://plc.local/visu.htm", WebVisuScreenshotHelper.NormalizeAndValidateUrl("https://plc.local/visu.htm"));
+
+            foreach (string badUrl in new[] { "file:///C:/Windows/win.ini", "javascript:alert(1)", "not-a-url", "ftp://127.0.0.1/a.htm" })
+            {
+                bool threw = false;
+                try { WebVisuScreenshotHelper.NormalizeAndValidateUrl(badUrl); }
+                catch (ArgumentException) { threw = true; }
+                Assert.IsTrue(threw, $"URL '{badUrl}' must be rejected with ArgumentException.");
+            }
+
+            WebVisuScreenshotHelper.ValidateCaptureOptions(1024, 768, 15000, 500);
+            bool badWidth = false;
+            try { WebVisuScreenshotHelper.ValidateCaptureOptions(100, 768, 15000, 500); }
+            catch (ArgumentException) { badWidth = true; }
+            Assert.IsTrue(badWidth);
+
+            bool badTimeout = false;
+            try { WebVisuScreenshotHelper.ValidateCaptureOptions(1024, 768, 100, 500); }
+            catch (ArgumentException) { badTimeout = true; }
+            Assert.IsTrue(badTimeout);
+
+            // WebVisu spinner guard: must require cdsCanvasCount > 0 when isWebVisu=true
+            Assert.IsFalse(WebVisuScreenshotHelper.IsCanvasSampleReady(1024, 768, 10, true, 0));
+            Assert.IsTrue(WebVisuScreenshotHelper.IsCanvasSampleReady(1024, 768, 10, true, 2));
+            Assert.IsTrue(WebVisuScreenshotHelper.IsCanvasSampleReady(400, 300, 3, false, 0));
+            Assert.IsFalse(WebVisuScreenshotHelper.IsCanvasSampleReady(400, 300, 1, false, 0));
+        }
+
+        [TestMethod]
+        public void TestWebVisuScreenshotGracefulDegradationAndAliases()
+        {
+            // Missing browser executable -> graceful success=false with hints (not crash)
+            var noBrowserRaw = Call("{\"jsonrpc\":\"2.0\",\"id\":441,\"method\":\"tools/call\",\"params\":{\"name\":\"capture_webvisu_screenshot\",\"arguments\":{\"browser_path\":\"C:\\\\nonexistent_dir_44\\\\msedge.exe\"}}}");
+            Assert.IsFalse(IsToolError(noBrowserRaw));
+            var noBrowserPayload = _json.Deserialize<Dictionary<string, object>>(((noBrowserRaw["result"] as Dictionary<string, object>)["content"] as ArrayList)[0] is Dictionary<string, object> nb ? nb["text"].ToString() : "{}");
+            Assert.IsFalse(Convert.ToBoolean(noBrowserPayload["success"]));
+            Assert.IsTrue((noBrowserPayload["hints"] as ArrayList).Count > 0);
+
+            // Unreachable loopback port -> fast failure with hints
+            var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+            listener.Start();
+            int closedPort = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+            listener.Stop();
+
+            var unreachRaw = Call("{\"jsonrpc\":\"2.0\",\"id\":442,\"method\":\"tools/call\",\"params\":{\"name\":\"capture_webvisu_screenshot\",\"arguments\":{\"url\":\"http://127.0.0.1:" + closedPort + "/webvisu.htm\"}}}");
+            Assert.IsFalse(IsToolError(unreachRaw));
+            var unreachPayload = _json.Deserialize<Dictionary<string, object>>(((unreachRaw["result"] as Dictionary<string, object>)["content"] as ArrayList)[0] is Dictionary<string, object> ur ? ur["text"].ToString() : "{}");
+            Assert.IsFalse(Convert.ToBoolean(unreachPayload["success"]));
+            Assert.IsTrue((unreachPayload["hints"] as ArrayList).Count > 0);
+
+            // Disallowed URL scheme -> isError=true
+            var badScheme = Call("{\"jsonrpc\":\"2.0\",\"id\":443,\"method\":\"tools/call\",\"params\":{\"name\":\"capture_webvisu_screenshot\",\"arguments\":{\"url\":\"file:///C:/Windows/win.ini\"}}}");
+            Assert.IsTrue(IsToolError(badScheme));
+
+            // Tool alias hint
+            string aliasHint = McpFeedbackHelper.SuggestClosestTool("webvisu_screenshot", McpServer.GetRegisteredToolNames());
+            Assert.Contains("capture_webvisu_screenshot", aliasHint);
+
+            // Read-only mode must allow capture_webvisu_screenshot
+            string prevRo = Environment.GetEnvironmentVariable("CODESYS_MCP_READONLY");
+            try
+            {
+                Environment.SetEnvironmentVariable("CODESYS_MCP_READONLY", "1");
+                bool allowed = McpServer.IsToolAllowedInReadOnlyMode("capture_webvisu_screenshot", new Dictionary<string, object>(), out string reason, out List<string> hints);
+                Assert.IsTrue(allowed, $"capture_webvisu_screenshot must be allowed in read-only mode. Reason: {reason}");
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable("CODESYS_MCP_READONLY", prevRo);
+            }
+        }
+
+        [TestMethod]
+        public void TestWebVisuScreenshotLoopbackCanvasIfBrowserInstalled()
+        {
+            string browser = WebVisuScreenshotHelper.FindChromiumBrowser(null, out _);
+            if (browser == null)
+            {
+                Console.WriteLine("    (Skipped loopback CDP test: no Chromium browser installed)");
+                return;
+            }
+
+            string html = "<!doctype html><html><body style='margin:0;background:#222'>"
+                + "<canvas id='c' width='400' height='300'></canvas>"
+                + "<script>const g=document.getElementById('c').getContext('2d');"
+                + "g.fillStyle='#1f77b4';g.fillRect(0,0,400,300);"
+                + "g.fillStyle='#ff7f0e';g.fillRect(40,40,180,140);"
+                + "g.fillStyle='#2ca02c';g.fillRect(160,120,180,140);</script></body></html>";
+            byte[] htmlBytes = System.Text.Encoding.UTF8.GetBytes(html);
+
+            var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+            listener.Start();
+            int port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+            bool stop = false;
+            var serverThread = new System.Threading.Thread(() =>
+            {
+                while (!stop)
+                {
+                    try
+                    {
+                        using (var client = listener.AcceptTcpClient())
+                        using (var stream = client.GetStream())
+                        {
+                            var buf = new byte[1024];
+                            stream.Read(buf, 0, buf.Length);
+                            string header = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: "
+                                + htmlBytes.Length + "\r\nConnection: close\r\n\r\n";
+                            byte[] hdrBytes = System.Text.Encoding.ASCII.GetBytes(header);
+                            stream.Write(hdrBytes, 0, hdrBytes.Length);
+                            stream.Write(htmlBytes, 0, htmlBytes.Length);
+                        }
+                    }
+                    catch { }
+                }
+            }) { IsBackground = true };
+            serverThread.Start();
+
+            string outPng = Path.Combine(Path.GetTempPath(), "cds_issue44_loopback_" + Guid.NewGuid().ToString("N") + ".png");
+            try
+            {
+                string escapedOut = outPng.Replace("\\", "\\\\");
+                var raw = Call("{\"jsonrpc\":\"2.0\",\"id\":444,\"method\":\"tools/call\",\"params\":{\"name\":\"capture_webvisu_screenshot\",\"arguments\":{\"url\":\"http://127.0.0.1:" + port + "/index.html\",\"output_path\":\"" + escapedOut + "\",\"width\":640,\"height\":480,\"timeout_ms\":10000,\"settle_ms\":150}}}");
+                Assert.IsFalse(IsToolError(raw));
+                var text = (((raw["result"] as Dictionary<string, object>)["content"] as ArrayList)[0] as Dictionary<string, object>)["text"].ToString();
+                var payload = _json.Deserialize<Dictionary<string, object>>(text);
+                Assert.IsTrue(Convert.ToBoolean(payload["success"]), $"Loopback capture failed: {text}");
+                Assert.IsTrue(File.Exists(outPng), "Expected output PNG file to exist.");
+                Assert.IsTrue(Convert.ToInt32(payload["fileSizeBytes"]) > 100);
+                byte[] headerBytes = File.ReadAllBytes(outPng);
+                Assert.AreEqual(0x89, headerBytes[0]);
+                Assert.AreEqual(0x50, headerBytes[1]);
+                Assert.AreEqual(0x4E, headerBytes[2]);
+                Assert.AreEqual(0x47, headerBytes[3]);
+                Assert.AreEqual(400, Convert.ToInt32(payload["canvasWidth"]));
+                Assert.AreEqual(300, Convert.ToInt32(payload["canvasHeight"]));
+                Assert.IsTrue(Convert.ToInt32(payload["uniqueSampleColors"]) >= 2);
+                Console.WriteLine($"    (Verified headless CDP loopback capture via {Path.GetFileName(browser)}: {payload["fileSizeBytes"]} bytes)");
+            }
+            finally
+            {
+                stop = true;
+                try { listener.Stop(); } catch { }
+                if (File.Exists(outPng)) { try { File.Delete(outPng); } catch { } }
+            }
+        }
     }
 }

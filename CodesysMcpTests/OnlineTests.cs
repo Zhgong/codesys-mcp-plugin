@@ -349,5 +349,329 @@ namespace CodesysMcpTests
                 CodesysOnlineHelper.SetCachedOnlineAppForTesting(null);
             }
         }
+
+        private class FakeBootOnlineAppDisconnected
+        {
+            public bool is_logged_in => false;
+            public string application_state => "stop";
+        }
+
+        private class FakeBootOnlineAppNoProgram
+        {
+            public bool is_logged_in => true;
+            public string application_state => "none";
+        }
+
+        private class FakeBootOnlineAppScript
+        {
+            public bool is_logged_in => true;
+            public string application_state => "run";
+            public int BootCalls;
+            public void create_boot_application() { BootCalls++; }
+        }
+
+        private class FakeNativeBootApp
+        {
+            public int NativeBootCalls;
+            public void CreateBootProject() { NativeBootCalls++; }
+        }
+
+        private class FakeBootOnlineAppNativeFallback
+        {
+            public bool is_logged_in => true;
+            public string application_state => "run";
+            public readonly FakeNativeBootApp Native = new FakeNativeBootApp();
+            private FakeNativeBootApp get_Application() => Native;
+        }
+
+        private class FakeBootOnlineAppThrowing
+        {
+            public bool is_logged_in => true;
+            public string application_state => "run";
+            public void create_boot_application() { throw new InvalidOperationException("Device busy"); }
+        }
+
+        private class FakeNamedByGetName
+        {
+            private readonly string _n;
+            public FakeNamedByGetName(string n) { _n = n; }
+            public string get_name() => _n;
+        }
+
+        private class FakeExtendedWrapper
+        {
+            public FakeNamedByGetName BaseObject { get; set; }
+        }
+
+        private class FakeNamedByProp
+        {
+            public string Name { get; set; }
+        }
+
+        [TestMethod]
+        public void TestTryExtractScriptObjectName()
+        {
+            Assert.IsNull(CodesysOnlineHelper.TryExtractScriptObjectName(null));
+            Assert.AreEqual("AppGetName", CodesysOnlineHelper.TryExtractScriptObjectName(new FakeNamedByGetName("AppGetName")));
+            Assert.AreEqual("AppWrapped", CodesysOnlineHelper.TryExtractScriptObjectName(new FakeExtendedWrapper { BaseObject = new FakeNamedByGetName("AppWrapped") }));
+            Assert.AreEqual("AppProp", CodesysOnlineHelper.TryExtractScriptObjectName(new FakeNamedByProp { Name = "AppProp" }));
+        }
+
+        [TestMethod]
+        public void TestNormalizeBootApplicationMode()
+        {
+            Assert.AreEqual("online", CodesysOnlineHelper.NormalizeBootApplicationMode(null, null));
+            Assert.AreEqual("online", CodesysOnlineHelper.NormalizeBootApplicationMode("", "   "));
+            Assert.AreEqual("offline", CodesysOnlineHelper.NormalizeBootApplicationMode("", @"C:\tmp\app.app"));
+            Assert.AreEqual("offline", CodesysOnlineHelper.NormalizeBootApplicationMode("offline", null));
+            Assert.AreEqual("online", CodesysOnlineHelper.NormalizeBootApplicationMode("ONLINE", null));
+
+            bool threwInvalid = false;
+            try { CodesysOnlineHelper.NormalizeBootApplicationMode("invalid", null); }
+            catch (ArgumentException) { threwInvalid = true; }
+            Assert.IsTrue(threwInvalid, "Invalid mode must throw ArgumentException.");
+
+            bool threwConflict = false;
+            try { CodesysOnlineHelper.NormalizeBootApplicationMode("online", @"C:\tmp\app.app"); }
+            catch (ArgumentException) { threwConflict = true; }
+            Assert.IsTrue(threwConflict, "mode='online' with output_path must throw ArgumentException.");
+        }
+
+        [TestMethod]
+        public void TestInvokeOnlineCreateBootApplication_DisconnectedAndPaths()
+        {
+            // null onlineApp
+            var nullRes = CodesysOnlineHelper.InvokeOnlineCreateBootApplication(null, "Application");
+            Assert.IsFalse(nullRes.success);
+            Assert.IsFalse(nullRes.isLoggedIn);
+            Assert.AreEqual("Offline", nullRes.applicationState);
+            Assert.IsTrue(nullRes.hints.Count > 0);
+            Assert.IsTrue(nullRes.hints.Any(h => h.Contains("plc_login")));
+
+            // disconnected fake app
+            var discRes = CodesysOnlineHelper.InvokeOnlineCreateBootApplication(new FakeBootOnlineAppDisconnected(), "Application");
+            Assert.IsFalse(discRes.success);
+            Assert.IsFalse(discRes.isLoggedIn);
+            Assert.IsTrue(discRes.hints.Any(h => h.Contains("plc_login")));
+            Assert.IsTrue(discRes.hints.Any(h => h.Contains("offline")));
+
+            // logged in but no program downloaded
+            var noProgRes = CodesysOnlineHelper.InvokeOnlineCreateBootApplication(new FakeBootOnlineAppNoProgram(), "Application");
+            Assert.IsFalse(noProgRes.success);
+            Assert.IsTrue(noProgRes.hints.Any(h => h.Contains("download")));
+
+            // primary script method succeeds
+            var scriptApp = new FakeBootOnlineAppScript();
+            int guardCalls = 0;
+            var scriptRes = CodesysOnlineHelper.InvokeOnlineCreateBootApplication(
+                scriptApp,
+                "Application",
+                action => { guardCalls++; action(); });
+            Assert.IsTrue(scriptRes.success, scriptRes.message);
+            Assert.AreEqual("IScriptOnlineApplication.create_boot_application", scriptRes.invocationPath);
+            Assert.AreEqual(1, scriptApp.BootCalls);
+            Assert.AreEqual(1, guardCalls);
+
+            // fallback to non-public get_Application().CreateBootProject()
+            var nativeApp = new FakeBootOnlineAppNativeFallback();
+            var nativeRes = CodesysOnlineHelper.InvokeOnlineCreateBootApplication(nativeApp, "Application");
+            Assert.IsTrue(nativeRes.success, nativeRes.message);
+            Assert.AreEqual("IOnlineApplication3.CreateBootProject", nativeRes.invocationPath);
+            Assert.AreEqual(1, nativeApp.Native.NativeBootCalls);
+
+            // script method throws with no fallback
+            var throwRes = CodesysOnlineHelper.InvokeOnlineCreateBootApplication(new FakeBootOnlineAppThrowing(), "Application");
+            Assert.IsFalse(throwRes.success);
+            Assert.Contains("Device busy", throwRes.message);
+            Assert.IsTrue(throwRes.hints.Count > 0);
+        }
+
+        [TestMethod]
+        public void TestCreateBootApplicationToolValidationOfflineAndReadOnly()
+        {
+            CodesysOnlineHelper.ClearSession();
+
+            // Offline call returns structured JSON with hints (isError=false, success=false)
+            var offlineRaw = Call("{\"jsonrpc\":\"2.0\",\"id\":471,\"method\":\"tools/call\",\"params\":{\"name\":\"create_boot_application\",\"arguments\":{}}}");
+            var offlineResult = offlineRaw["result"] as Dictionary<string, object>;
+            Assert.IsFalse(Convert.ToBoolean(offlineResult["isError"]));
+            var offlineContent = (offlineResult["content"] as ArrayList)[0] as Dictionary<string, object>;
+            var offlinePayload = _json.Deserialize<Dictionary<string, object>>(offlineContent["text"].ToString());
+            Assert.IsFalse(Convert.ToBoolean(offlinePayload["success"]));
+            Assert.AreEqual("online", offlinePayload["mode"]?.ToString());
+            var hints = offlinePayload["hints"] as ArrayList;
+            Assert.IsNotNull(hints);
+            Assert.IsTrue(hints.Count > 0);
+
+            // Invalid mode returns isError=true
+            var badMode = Call("{\"jsonrpc\":\"2.0\",\"id\":472,\"method\":\"tools/call\",\"params\":{\"name\":\"create_boot_application\",\"arguments\":{\"mode\":\"bogus\"}}}");
+            Assert.IsTrue(Convert.ToBoolean((badMode["result"] as Dictionary<string, object>)["isError"]));
+
+            // Conflicting mode='online' + output_path returns isError=true
+            var conflict = Call("{\"jsonrpc\":\"2.0\",\"id\":473,\"method\":\"tools/call\",\"params\":{\"name\":\"create_boot_application\",\"arguments\":{\"mode\":\"online\",\"output_path\":\"C:\\\\temp\\\\a.app\"}}}");
+            Assert.IsTrue(Convert.ToBoolean((conflict["result"] as Dictionary<string, object>)["isError"]));
+
+            // Tool alias hint check
+            string aliasHint = McpFeedbackHelper.SuggestClosestTool("create_boot_project", McpServer.GetRegisteredToolNames());
+            Assert.Contains("create_boot_application", aliasHint);
+
+            // Read-only mode blocks create_boot_application
+            string prevRo = Environment.GetEnvironmentVariable("CODESYS_MCP_READONLY");
+            try
+            {
+                Environment.SetEnvironmentVariable("CODESYS_MCP_READONLY", "1");
+                string blockReason;
+                List<string> blockHints;
+                bool allowed = McpServer.IsToolAllowedInReadOnlyMode("create_boot_application", new Dictionary<string, object>(), out blockReason, out blockHints);
+                Assert.IsFalse(allowed, "create_boot_application must be blocked in read-only mode.");
+                Assert.IsFalse(string.IsNullOrEmpty(blockReason));
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable("CODESYS_MCP_READONLY", prevRo);
+            }
+        }
+
+        [TestMethod]
+        [STAThread]
+        public void TestBootApplicationRealDllContractIfInstalled()
+        {
+            string[] candidateRoots =
+            {
+                @"C:\Program Files (x86)\CODESYS 3.5.20.50\CODESYS",
+                @"C:\Program Files\CODESYS 3.5.22.20\CODESYS"
+            };
+
+            string[] skipLocaleTokens =
+            {
+                "\\de\\", "\\en\\", "\\es\\", "\\fr\\", "\\it\\", "\\ja\\", "\\pt-BR\\", "\\ru\\", "\\tr\\", "\\zh-CHS\\"
+            };
+
+            int checkedCount = 0;
+            foreach (var root in candidateRoots)
+            {
+                if (!Directory.Exists(root)) continue;
+
+                string se3Path = Path.Combine(root, "Common", "ScriptEngine3.dll");
+                string onlPath = Path.Combine(root, "Common", "Online.dll");
+                string sdoPath = Directory.GetFiles(root, "ScriptDriverOnline.plugin.dll", SearchOption.AllDirectories).FirstOrDefault();
+                string omPath = Directory.GetFiles(root, "OnlineManager.plugin.dll", SearchOption.AllDirectories).FirstOrDefault();
+                if (!File.Exists(se3Path) || !File.Exists(onlPath) || sdoPath == null || omPath == null) continue;
+
+                string[] searchDirs =
+                {
+                    Path.Combine(root, "Common"),
+                    Path.Combine(root, "LacBinaries"),
+                    Path.Combine(root, "PlugIns"),
+                    Path.Combine(root, "AdditionalFolders")
+                };
+
+                var candidatesByName = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+                foreach (var dir in searchDirs)
+                {
+                    if (!Directory.Exists(dir)) continue;
+                    foreach (var dll in Directory.GetFiles(dir, "*.dll", SearchOption.AllDirectories))
+                    {
+                        if (skipLocaleTokens.Any(tok => dll.IndexOf(tok, StringComparison.OrdinalIgnoreCase) >= 0)) continue;
+                        string key = Path.GetFileNameWithoutExtension(dll);
+                        if (!candidatesByName.TryGetValue(key, out var list))
+                        {
+                            list = new List<string>();
+                            candidatesByName[key] = list;
+                        }
+                        list.Add(dll);
+                    }
+                }
+
+                var resolvedCache = new Dictionary<string, Assembly>(StringComparer.OrdinalIgnoreCase);
+                var resolving = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                ResolveEventHandler resolver = (s, e) =>
+                {
+                    try
+                    {
+                        if (resolvedCache.TryGetValue(e.Name, out var cached)) return cached;
+                        var reqName = new AssemblyName(e.Name);
+                        if (reqName.Name.EndsWith(".resources", StringComparison.OrdinalIgnoreCase)) return null;
+                        if (resolving.Contains(reqName.Name)) return null;
+                        resolving.Add(reqName.Name);
+                        try
+                        {
+                            if (!candidatesByName.TryGetValue(reqName.Name, out var list) &&
+                                !candidatesByName.TryGetValue(reqName.Name + ".plugin", out list))
+                            {
+                                return null;
+                            }
+
+                            string best = null;
+                            if (reqName.Version != null)
+                            {
+                                best = list.FirstOrDefault(p =>
+                                {
+                                    try { return AssemblyName.GetAssemblyName(p).Version == reqName.Version; }
+                                    catch { return false; }
+                                });
+                            }
+                            best = best ?? list.FirstOrDefault();
+                            if (best != null)
+                            {
+                                var loaded = Assembly.LoadFrom(best);
+                                resolvedCache[e.Name] = loaded;
+                                return loaded;
+                            }
+                        }
+                        finally
+                        {
+                            resolving.Remove(reqName.Name);
+                        }
+                    }
+                    catch { }
+                    return null;
+                };
+
+                AppDomain.CurrentDomain.AssemblyResolve += resolver;
+                try
+                {
+                    var se3Asm = Assembly.LoadFrom(se3Path);
+                    var scriptOnlineIface = se3Asm.GetType("_3S.CoDeSys.ScriptEngine.BasicFunctionality.IScriptOnlineApplication", true);
+                    Assert.IsNotNull(scriptOnlineIface.GetMethod("create_boot_application", Type.EmptyTypes), $"IScriptOnlineApplication.create_boot_application() missing in {root}");
+                    Assert.IsNotNull(scriptOnlineIface.GetMethod("get_is_logged_in", Type.EmptyTypes), $"IScriptOnlineApplication.get_is_logged_in() missing in {root}");
+                    Assert.IsNotNull(scriptOnlineIface.GetMethod("get_application_state", Type.EmptyTypes), $"IScriptOnlineApplication.get_application_state() missing in {root}");
+
+                    var scriptAppIface = se3Asm.GetType("_3S.CoDeSys.ScriptEngine.BasicFunctionality.IScriptApplication", true);
+                    Assert.IsNotNull(scriptAppIface.GetMethod("create_boot_application", new[] { typeof(string) }), $"IScriptApplication.create_boot_application(string) missing in {root}");
+
+                    var scriptApp2Iface = se3Asm.GetType("_3S.CoDeSys.ScriptEngine.BasicFunctionality.IScriptApplication2", true);
+                    Assert.IsNotNull(scriptApp2Iface.GetMethod("create_boot_application", new[] { typeof(string), typeof(bool), typeof(bool) }), $"IScriptApplication2.create_boot_application(string,bool,bool) missing in {root}");
+
+                    var sdoAsm = Assembly.LoadFrom(sdoPath);
+                    var sdoAppType = sdoAsm.GetType("_3S.CoDeSys.ScriptDriverOnline.OnlineApplication", true);
+                    Assert.IsTrue(
+                        sdoAppType.GetInterfaces().Any(i => i.Name == "IScriptOnlineApplication"),
+                        $"ScriptDriverOnline.OnlineApplication must implement IScriptOnlineApplication in {root}");
+                    Assert.IsNotNull(sdoAppType.GetMethod("create_boot_application", BindingFlags.Public | BindingFlags.Instance, null, Type.EmptyTypes, null), $"ScriptDriverOnline.OnlineApplication.create_boot_application() missing in {root}");
+                    Assert.IsNotNull(sdoAppType.GetMethod("get_is_logged_in", BindingFlags.Public | BindingFlags.Instance, null, Type.EmptyTypes, null), $"ScriptDriverOnline.OnlineApplication.get_is_logged_in() missing in {root}");
+                    Assert.IsNotNull(sdoAppType.GetMethod("get_application_state", BindingFlags.Public | BindingFlags.Instance, null, Type.EmptyTypes, null), $"ScriptDriverOnline.OnlineApplication.get_application_state() missing in {root}");
+                    Assert.IsNotNull(sdoAppType.GetMethod("get_Application", BindingFlags.NonPublic | BindingFlags.Instance, null, Type.EmptyTypes, null), $"ScriptDriverOnline.OnlineApplication.get_Application() missing in {root}");
+
+                    var onlAsm = Assembly.LoadFrom(onlPath);
+                    var onlApp3Iface = onlAsm.GetType("_3S.CoDeSys.Core.Online.IOnlineApplication3", true);
+                    Assert.IsNotNull(onlApp3Iface.GetMethod("CreateBootProject", BindingFlags.Public | BindingFlags.Instance, null, Type.EmptyTypes, null), $"IOnlineApplication3.CreateBootProject() missing in {root}");
+
+                    var omAsm = Assembly.LoadFrom(omPath);
+                    var omAppType = omAsm.GetType("_3S.CoDeSys.OnlineManager.OnlineApplication", true);
+                    Assert.IsNotNull(omAppType.GetMethod("CreateBootProject", BindingFlags.Public | BindingFlags.Instance, null, Type.EmptyTypes, null), $"OnlineManager.OnlineApplication.CreateBootProject() missing in {root}");
+                    Assert.IsNotNull(omAppType.GetMethod("get_IsLoggedIn", BindingFlags.Public | BindingFlags.Instance, null, Type.EmptyTypes, null), $"OnlineManager.OnlineApplication.get_IsLoggedIn() missing in {root}");
+                    Assert.IsNotNull(omAppType.GetMethod("get_ApplicationState", BindingFlags.Public | BindingFlags.Instance, null, Type.EmptyTypes, null), $"OnlineManager.OnlineApplication.get_ApplicationState() missing in {root}");
+
+                    checkedCount++;
+                }
+                finally
+                {
+                    AppDomain.CurrentDomain.AssemblyResolve -= resolver;
+                }
+            }
+
+            Console.WriteLine($"    (Verified BootApplication real-DLL contract across {checkedCount} CODESYS installation(s))");
+        }
     }
 }
