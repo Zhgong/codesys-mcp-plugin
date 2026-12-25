@@ -2,6 +2,16 @@
 
 All notable changes to the `codesys-mcp-plugin` (CODESYS Native C# Stdio MCP Server) project will be documented in this file.
 
+## [1.13.3] - 2026-12-25
+
+### Added
+- **Project-Level POUs Pool Support (`POUs` / `POUs/<Folder>`, #50)**:
+  - Added `IsPouPoolRootPath`, `NormalizeApplicationSubPath`, `FindDirectChild`, `FindObjectInPouPool`, and `CreateFolderUnderContainer` in `CodesysOperations.Pou.cs` and integrated `POUs/...` resolution into `FindObjectByName` (`CodesysOperations.cs`).
+  - Updated `create_folder`, `move_pou`, `write_pou`, `create_interface`, and `EnsureFolderPath` to target the real CODESYS project-level POUs view (`IScriptProject6.create_folder` for top-level POUs folders, `IScriptObject3.create_folder` for nested subfolders, `IScriptObject.move(IExtendedObject<IScriptProject>, int)` for moves to `POUs` root, and `IScriptIecLanguageObjectContainer` on `PrimaryProjectExtended`).
+  - Normalized leading `Application/` prefixes in `EnsureFolderPath` so `Application/<Folder>` resolves cleanly instead of creating nested `Application/Application/<Folder>`, protected `"POUs"`, `"Taskkonfiguration"`, `"Visualization Manager"`, and `"Project Settings"` from accidental moves/renames, cleared in-memory `.st` mirror hashes on cross-tree moves (`DeleteMirrorPathIfExists`), updated MCP schemas, and added unit + dual-version `3.5.20.50` / `3.5.22.20` real-DLL contract tests (`TestPouPoolScriptProjectContractIfInstalled`).
+
+Total registered MCP tools: **65** (28 read-only). Automated test suite: **257 C# + 19 Python PASS**.
+
 ## [1.13.2] - 2026-12-25
 
 ### Fixed
