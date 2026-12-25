@@ -673,5 +673,203 @@ namespace CodesysMcpTests
 
             Console.WriteLine($"    (Verified BootApplication real-DLL contract across {checkedCount} CODESYS installation(s))");
         }
+
+        [TestMethod]
+        public void TestIsAuthenticationFailureMessageAndFallbackDecision()
+        {
+            // English
+            Assert.IsTrue(CodesysOnlineHelper.IsAuthenticationFailureMessage("Invalid user authentication on the target"));
+            Assert.IsTrue(CodesysOnlineHelper.IsAuthenticationFailureMessage("Invalid password for the specified user"));
+            Assert.IsTrue(CodesysOnlineHelper.IsAuthenticationFailureMessage("Password expired"));
+            Assert.IsTrue(CodesysOnlineHelper.IsAuthenticationFailureMessage("A user management is enforced for the device"));
+            // Chinese
+            Assert.IsTrue(CodesysOnlineHelper.IsAuthenticationFailureMessage("目标设备无效用户验证"));
+            Assert.IsTrue(CodesysOnlineHelper.IsAuthenticationFailureMessage("指定用户的密码无效"));
+            Assert.IsTrue(CodesysOnlineHelper.IsAuthenticationFailureMessage("密码失效"));
+            Assert.IsTrue(CodesysOnlineHelper.IsAuthenticationFailureMessage("对设备执行强制用户管理"));
+            // German
+            Assert.IsTrue(CodesysOnlineHelper.IsAuthenticationFailureMessage("Ungültige Benutzerauthentifizierung auf dem Gerät"));
+            Assert.IsTrue(CodesysOnlineHelper.IsAuthenticationFailureMessage("Ungültiges Passwort für den angegebenen Benutzer"));
+            Assert.IsTrue(CodesysOnlineHelper.IsAuthenticationFailureMessage("Passwort abgelaufen"));
+            Assert.IsTrue(CodesysOnlineHelper.IsAuthenticationFailureMessage("Eine Benutzerverwaltung für das Gerät wird erzwungen"));
+            // Non-auth errors
+            Assert.IsFalse(CodesysOnlineHelper.IsAuthenticationFailureMessage("Login failed: Invalid SessionID"));
+            Assert.IsFalse(CodesysOnlineHelper.IsAuthenticationFailureMessage("No connection to the device."));
+            Assert.IsFalse(CodesysOnlineHelper.IsAuthenticationFailureMessage(""));
+            Assert.IsFalse(CodesysOnlineHelper.IsAuthenticationFailureMessage(null));
+
+            // Fallback decision
+            Assert.IsFalse(CodesysOnlineHelper.ShouldAttemptSessionRebuildFallback(0, "Login failed:\nInvalid user authentication on the target"));
+            Assert.IsTrue(CodesysOnlineHelper.ShouldAttemptSessionRebuildFallback(1, "Login failed: Invalid SessionID"));
+            Assert.IsFalse(CodesysOnlineHelper.ShouldAttemptSessionRebuildFallback(3, "Login failed: Invalid SessionID"));
+        }
+
+        [TestMethod]
+        public void TestInvokePlcLoginWithFallback_SkipsRawLoginOnAuthFailure()
+        {
+            // Case A: primary auth failure -> fast-fail, skip rebuild and rawApp.Login
+            int rebuildCallsA = 0;
+            int rawLoginCallsA = 0;
+            Exception errA;
+            bool okA = CodesysOnlineHelper.InvokePlcLoginWithFallback(
+                0,
+                () => { throw new TargetInvocationException(new InvalidOperationException("Login failed:\nInvalid user authentication on the target")); },
+                () => { rebuildCallsA++; },
+                () => { rawLoginCallsA++; },
+                () => false,
+                out errA);
+            Assert.IsFalse(okA);
+            Assert.AreEqual(0, rebuildCallsA, "Primary auth failure must skip session rebuild.");
+            Assert.AreEqual(0, rawLoginCallsA, "Primary auth failure must skip UI-native rawApp.Login.");
+            Assert.IsNotNull(errA);
+            Assert.Contains("Invalid user authentication", errA.Message);
+
+            // Case B: primary stale-session 'Login failed', rebuild retry hits auth failure -> skip rawApp.Login
+            int rebuildCallsB = 0;
+            int rawLoginCallsB = 0;
+            Exception errB;
+            bool okB = CodesysOnlineHelper.InvokePlcLoginWithFallback(
+                1,
+                () => { throw new InvalidOperationException("Login failed: Invalid SessionID"); },
+                () =>
+                {
+                    rebuildCallsB++;
+                    throw new TargetInvocationException(new InvalidOperationException("Invalid user authentication on the target"));
+                },
+                () => { rawLoginCallsB++; },
+                () => false,
+                out errB);
+            Assert.IsFalse(okB);
+            Assert.AreEqual(1, rebuildCallsB);
+            Assert.AreEqual(0, rawLoginCallsB, "Retry auth failure must skip UI-native rawApp.Login.");
+            Assert.IsNotNull(errB);
+            Assert.Contains("Invalid user authentication", errB.Message);
+
+            // Case C: primary stale-session 'Login failed', retry non-auth failure -> rawApp.Login fallback runs
+            int rebuildCallsC = 0;
+            int rawLoginCallsC = 0;
+            bool loggedInC = false;
+            Exception errC;
+            bool okC = CodesysOnlineHelper.InvokePlcLoginWithFallback(
+                1,
+                () => { throw new InvalidOperationException("Login failed: Invalid SessionID"); },
+                () =>
+                {
+                    rebuildCallsC++;
+                    throw new InvalidOperationException("Login failed: session reset required");
+                },
+                () =>
+                {
+                    rawLoginCallsC++;
+                    loggedInC = true;
+                },
+                () => loggedInC,
+                out errC);
+            Assert.IsTrue(okC);
+            Assert.AreEqual(1, rebuildCallsC);
+            Assert.AreEqual(1, rawLoginCallsC, "Non-auth Login failed should still invoke rawApp.Login fallback.");
+            Assert.IsNull(errC);
+        }
+
+        [TestMethod]
+        public void TestBuildPlcLoginErrorMessage_IncludesAuthHintModalDialogsAndNeverLeaksPassword()
+        {
+            const string dummySecret = "SuperSecretPwd_DoNotLeak_999";
+            var creds = new DeviceCredentials
+            {
+                Username = "admin",
+                Password = dummySecret,
+                Source = "Explicit"
+            };
+            var dialogs = new[]
+            {
+                "Dialog(class='#32770', title='CODESYS', text='Invalid user authentication on the target', buttons=[OK])"
+            };
+
+            string msg = CodesysOnlineHelper.BuildPlcLoginErrorMessage(
+                "Login failed:\nInvalid user authentication on the target",
+                creds,
+                dialogs);
+
+            Assert.Contains("[AuthHint]", msg);
+            Assert.Contains("CODESYS_DEVICE_USER", msg);
+            Assert.Contains("CODESYS_DEVICE_PASSWORD", msg);
+            Assert.Contains("passwordSet=true", msg);
+            Assert.Contains("[ModalDialogs]", msg);
+            Assert.Contains("Invalid user authentication on the target", msg);
+            Assert.IsFalse(msg.Contains(dummySecret), "Error message must NEVER leak the device password.");
+        }
+
+        [TestMethod]
+        [STAThread]
+        public void TestOnlineManagerAuthResourceStringsContractIfInstalled()
+        {
+            string[] candidateRoots =
+            {
+                @"C:\Program Files (x86)\CODESYS 3.5.20.50\CODESYS",
+                @"C:\Program Files\CODESYS 3.5.22.20\CODESYS"
+            };
+            string[] keys =
+            {
+                "InvalidUserAuthentication",
+                "OnlineUser_WrongPassword",
+                "ErrPasswordExpired",
+                "Err_EnforcedUsermanagementNotActivated"
+            };
+            string[] locales = { "zh-CHS", "de" };
+
+            int checkedAssemblies = 0;
+            int verifiedStrings = 0;
+
+            foreach (var root in candidateRoots)
+            {
+                if (!Directory.Exists(root)) continue;
+                string omPath = Directory.GetFiles(root, "OnlineManager.plugin.dll", SearchOption.AllDirectories).FirstOrDefault();
+                if (omPath == null || !File.Exists(omPath)) continue;
+
+                var pathsToCheck = new List<string> { omPath };
+                string omDir = Path.GetDirectoryName(omPath);
+                if (!string.IsNullOrEmpty(omDir))
+                {
+                    foreach (var loc in locales)
+                    {
+                        string sat = Path.Combine(omDir, loc, "OnlineManager.plugin.resources.dll");
+                        if (File.Exists(sat)) pathsToCheck.Add(sat);
+                    }
+                }
+
+                foreach (var dllPath in pathsToCheck)
+                {
+                    var asm = Assembly.LoadFrom(dllPath);
+                    checkedAssemblies++;
+                    foreach (var resName in asm.GetManifestResourceNames())
+                    {
+                        if (!resName.EndsWith(".resources", StringComparison.OrdinalIgnoreCase)) continue;
+                        if (resName.IndexOf("Strings", StringComparison.OrdinalIgnoreCase) < 0) continue;
+
+                        using (var stream = asm.GetManifestResourceStream(resName))
+                        {
+                            if (stream == null) continue;
+                            using (var reader = new System.Resources.ResourceReader(stream))
+                            {
+                                var enumerator = reader.GetEnumerator();
+                                while (enumerator.MoveNext())
+                                {
+                                    string key = enumerator.Key as string;
+                                    if (key == null || !keys.Contains(key)) continue;
+                                    string val = enumerator.Value as string;
+                                    Assert.IsTrue(
+                                        CodesysOnlineHelper.IsAuthenticationFailureMessage(val),
+                                        $"IsAuthenticationFailureMessage failed to recognize {key}='{val}' from {dllPath}");
+                                    verifiedStrings++;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Console.WriteLine($"    (Verified {verifiedStrings} OnlineManager auth resource string(s) across {checkedAssemblies} assembly/locale DLL(s))");
+        }
     }
 }

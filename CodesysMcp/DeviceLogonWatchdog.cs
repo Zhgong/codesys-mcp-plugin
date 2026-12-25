@@ -58,6 +58,8 @@ namespace CodesysMcp
         private const int IDOK = 1;
         private const int IDCANCEL = 2;
         private const int IDYES = 6;
+        private const int IDNO = 7;
+        private static int _postFailureSweepGeneration = 0;
 
         public DeviceLogonWatchdog(int targetThreadId, string username, string password, bool confirmGenericPrompts = false, Func<string, bool> confirmTextFilter = null)
         {
@@ -132,6 +134,78 @@ namespace CodesysMcp
             return $"Dialog(class='{className ?? string.Empty}', title='{title ?? string.Empty}', text='{summaryText}', buttons=[{string.Join(", ", buttons)}])";
         }
 
+        public static bool IsInspectableModalDialog(string className, string title)
+        {
+            return string.Equals(className, "#32770", StringComparison.OrdinalIgnoreCase) ||
+                   IsDeviceLogonTitle(title) ||
+                   IsConfirmPromptDialog(className, title);
+        }
+
+        public static bool IsDismissButtonCaption(string caption)
+        {
+            if (string.IsNullOrWhiteSpace(caption)) return false;
+            string s = caption.Replace("&", string.Empty).Trim();
+            if (s.Length >= 4 && s[s.Length - 1] == ')' && s[s.Length - 3] == '(' && char.IsLetter(s[s.Length - 2]))
+            {
+                s = s.Substring(0, s.Length - 3).Trim();
+            }
+            return string.Equals(s, "Cancel", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(s, "取消", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(s, "No", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(s, "否", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(s, "Close", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(s, "关闭", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(s, "Abort", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(s, "中止", StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static bool IsLoginFatalErrorText(string dialogText)
+        {
+            if (string.IsNullOrWhiteSpace(dialogText)) return false;
+            if (CodesysOnlineHelper.IsAuthenticationFailureMessage(dialogText)) return true;
+
+            string[] keywords =
+            {
+                "No connection to the device",
+                "Unable to connect",
+                "Login failed",
+                "未连接到设备",
+                "无法连接到设备",
+                "Keine Verbindung zum Gerät",
+                "Verbindung fehlgeschlagen"
+            };
+            foreach (var kw in keywords)
+            {
+                if (dialogText.IndexOf(kw, StringComparison.OrdinalIgnoreCase) >= 0)
+                    return true;
+            }
+            return false;
+        }
+
+        public static bool IsSafeAutoDismissErrorDialog(string title, string staticText, IEnumerable<string> buttonCaptions)
+        {
+            if (IsDeviceLogonTitle(title)) return true;
+            if (!string.Equals((title ?? string.Empty).Trim(), "CODESYS", StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            var buttons = new List<string>();
+            if (buttonCaptions != null)
+            {
+                foreach (var b in buttonCaptions)
+                {
+                    if (!string.IsNullOrWhiteSpace(b)) buttons.Add(b.Trim());
+                }
+            }
+
+            if (buttons.Count == 1 && (IsConfirmButtonCaption(buttons[0]) || IsDismissButtonCaption(buttons[0])))
+                return true;
+
+            if (IsLoginFatalErrorText(staticText))
+                return true;
+
+            return false;
+        }
+
         public static List<string> InspectVisibleDialogs(int win32ThreadId)
         {
             var results = new List<string>();
@@ -151,7 +225,7 @@ namespace CodesysMcp
                     GetWindowText(hWnd, sbTitle, 256);
                     string title = sbTitle.ToString();
 
-                    if (!string.Equals(cls, "#32770", StringComparison.OrdinalIgnoreCase) && !IsDeviceLogonTitle(title))
+                    if (!IsInspectableModalDialog(cls, title))
                         return true;
 
                     var staticTexts = new List<string>();
@@ -186,6 +260,164 @@ namespace CodesysMcp
             }
 
             return results;
+        }
+
+        public static List<string> InspectAndDismissLoginErrorDialogs(int win32ThreadId)
+        {
+            var results = new List<string>();
+            if (win32ThreadId == 0) return results;
+
+            try
+            {
+                EnumThreadWindows(win32ThreadId, (hWnd, lParam) =>
+                {
+                    if (!IsWindowVisible(hWnd)) return true;
+
+                    var sbClass = new StringBuilder(64);
+                    GetClassName(hWnd, sbClass, 64);
+                    string cls = sbClass.ToString();
+
+                    var sbTitle = new StringBuilder(256);
+                    GetWindowText(hWnd, sbTitle, 256);
+                    string title = sbTitle.ToString();
+
+                    if (!IsInspectableModalDialog(cls, title))
+                        return true;
+
+                    var staticTexts = new List<string>();
+                    var buttonCaptions = new List<string>();
+                    var buttonInfos = new List<Tuple<IntPtr, int, string, bool>>();
+
+                    EnumChildWindows(hWnd, (ch, lp) =>
+                    {
+                        var cbClass = new StringBuilder(64);
+                        GetClassName(ch, cbClass, 64);
+                        string chCls = cbClass.ToString();
+
+                        var cbText = new StringBuilder(512);
+                        GetWindowText(ch, cbText, 512);
+                        string chText = (cbText.ToString() ?? string.Empty).Trim();
+
+                        if (chCls.IndexOf("STATIC", StringComparison.OrdinalIgnoreCase) >= 0 && !string.IsNullOrEmpty(chText))
+                        {
+                            staticTexts.Add(chText);
+                        }
+                        else if (chCls.IndexOf("BUTTON", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            int id = GetDlgCtrlID(ch);
+                            bool visible = IsWindowVisible(ch);
+                            if (!string.IsNullOrEmpty(chText))
+                            {
+                                buttonCaptions.Add(chText);
+                            }
+                            buttonInfos.Add(Tuple.Create(ch, id, chText, visible));
+                        }
+                        return true;
+                    }, IntPtr.Zero);
+
+                    string summary = FormatModalDialogSummary(cls, title, staticTexts, buttonCaptions);
+                    results.Add(summary);
+
+                    string combinedStatic = string.Join(" | ", staticTexts);
+                    if (IsSafeAutoDismissErrorDialog(title, combinedStatic, buttonCaptions))
+                    {
+                        bool isLogon = IsDeviceLogonTitle(title);
+                        bool isSingleButton = buttonCaptions.Count == 1;
+                        IntPtr chosenHandle = IntPtr.Zero;
+                        string chosenDesc = null;
+
+                        // Prefer Cancel/No/Close dismiss button first (especially for Device User Logon or multi-button dialogs)
+                        foreach (var btn in buttonInfos)
+                        {
+                            if (!btn.Item4) continue;
+                            if (IsDismissButtonCaption(btn.Item3) || btn.Item2 == IDCANCEL || btn.Item2 == IDNO)
+                            {
+                                chosenHandle = btn.Item1;
+                                chosenDesc = $"ID={btn.Item2} '{btn.Item3}'";
+                                break;
+                            }
+                        }
+
+                        // Fallback to OK/confirm button only for single-button alerts or non-logon fatal error boxes without a dismiss button
+                        if (chosenHandle == IntPtr.Zero && (isSingleButton || !isLogon))
+                        {
+                            foreach (var btn in buttonInfos)
+                            {
+                                if (!btn.Item4) continue;
+                                if (IsConfirmButtonCaption(btn.Item3) || btn.Item2 == IDOK)
+                                {
+                                    chosenHandle = btn.Item1;
+                                    chosenDesc = $"ID={btn.Item2} '{btn.Item3}'";
+                                    break;
+                                }
+                            }
+                        }
+
+                        if (chosenHandle != IntPtr.Zero)
+                        {
+                            PostMessage(chosenHandle, BM_CLICK, IntPtr.Zero, IntPtr.Zero);
+                        }
+                        else if (isLogon || !isSingleButton)
+                        {
+                            chosenDesc = "Fallback(WM_COMMAND IDCANCEL)";
+                            PostMessage(hWnd, WM_COMMAND, new IntPtr(IDCANCEL), IntPtr.Zero);
+                        }
+                        else
+                        {
+                            chosenDesc = "Fallback(WM_COMMAND IDOK)";
+                            PostMessage(hWnd, WM_COMMAND, new IntPtr(IDOK), IntPtr.Zero);
+                        }
+
+                        CodesysContext.WriteToSessionLog(
+                            $"[WATCHDOG] Dismissed post-failure modal dialog '{title}' on UI Thread {win32ThreadId}: {summary} Chosen={chosenDesc}");
+                    }
+                    else
+                    {
+                        CodesysContext.WriteToSessionLog(
+                            $"[WATCHDOG] Detected lingering modal dialog '{title}' on UI Thread {win32ThreadId} (not auto-dismissed): {summary}");
+                    }
+
+                    return true;
+                }, IntPtr.Zero);
+            }
+            catch
+            {
+            }
+
+            return results;
+        }
+
+        public static void CancelPostFailureErrorSweep()
+        {
+            Interlocked.Increment(ref _postFailureSweepGeneration);
+        }
+
+        public static void StartPostFailureErrorSweep(int win32ThreadId, int durationMs = 1500)
+        {
+            if (win32ThreadId == 0 || durationMs <= 0) return;
+            int myGen = Interlocked.Increment(ref _postFailureSweepGeneration);
+
+            var sweepThread = new Thread(() =>
+            {
+                const int stepMs = 100;
+                int elapsed = 0;
+                while (elapsed < durationMs && Volatile.Read(ref _postFailureSweepGeneration) == myGen)
+                {
+                    try
+                    {
+                        InspectAndDismissLoginErrorDialogs(win32ThreadId);
+                    }
+                    catch { }
+
+                    Thread.Sleep(stepMs);
+                    elapsed += stepMs;
+                }
+            })
+            {
+                IsBackground = true,
+                Name = "CodesysPostFailureModalSweep"
+            };
+            sweepThread.Start();
         }
 
         public static bool IsConfirmButtonCaption(string caption)

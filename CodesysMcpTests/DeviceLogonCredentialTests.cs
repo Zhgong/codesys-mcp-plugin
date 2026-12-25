@@ -151,5 +151,68 @@ namespace CodesysMcpTests
             Assert.IsNotNull(dialogs);
             Assert.AreEqual(0, dialogs.Count);
         }
+
+        [TestMethod]
+        public void TestIsInspectableModalDialog()
+        {
+            Assert.IsTrue(DeviceLogonWatchdog.IsInspectableModalDialog("#32770", "CODESYS"));
+            Assert.IsTrue(DeviceLogonWatchdog.IsInspectableModalDialog("WindowsForms10.Window.8.app.0.13965fa_r6_ad1", "Device User Logon"));
+            Assert.IsTrue(DeviceLogonWatchdog.IsInspectableModalDialog("WindowsForms10.Window.8.app.0.13965fa_r6_ad1", "CODESYS"));
+            Assert.IsFalse(DeviceLogonWatchdog.IsInspectableModalDialog("WindowsForms10.Window.8.app.0.13965fa_r6_ad1", "WaferPinLifter.project - CODESYS V3.5 SP22 Patch 2"));
+            Assert.IsFalse(DeviceLogonWatchdog.IsInspectableModalDialog("Edit", "CODESYS"));
+            Assert.IsFalse(DeviceLogonWatchdog.IsInspectableModalDialog("WindowsForms10.Window.8.app.0.13965fa_r6_ad1", "Other Dialog"));
+        }
+
+        [TestMethod]
+        public void TestIsDismissButtonCaptionAndSafeAutoDismissErrorDialog()
+        {
+            Assert.IsTrue(DeviceLogonWatchdog.IsDismissButtonCaption("Cancel"));
+            Assert.IsTrue(DeviceLogonWatchdog.IsDismissButtonCaption("&Cancel"));
+            Assert.IsTrue(DeviceLogonWatchdog.IsDismissButtonCaption("取消"));
+            Assert.IsTrue(DeviceLogonWatchdog.IsDismissButtonCaption("取消(&C)"));
+            Assert.IsTrue(DeviceLogonWatchdog.IsDismissButtonCaption("No"));
+            Assert.IsTrue(DeviceLogonWatchdog.IsDismissButtonCaption("否(&N)"));
+            Assert.IsTrue(DeviceLogonWatchdog.IsDismissButtonCaption("Close"));
+            Assert.IsTrue(DeviceLogonWatchdog.IsDismissButtonCaption("关闭"));
+            Assert.IsFalse(DeviceLogonWatchdog.IsDismissButtonCaption("Yes"));
+            Assert.IsFalse(DeviceLogonWatchdog.IsDismissButtonCaption("OK"));
+            Assert.IsFalse(DeviceLogonWatchdog.IsDismissButtonCaption("确定"));
+            Assert.IsFalse(DeviceLogonWatchdog.IsDismissButtonCaption(""));
+            Assert.IsFalse(DeviceLogonWatchdog.IsDismissButtonCaption(null));
+
+            // Device User Logon is always safe to dismiss (via Cancel)
+            Assert.IsTrue(DeviceLogonWatchdog.IsSafeAutoDismissErrorDialog("Device User Logon", "Please enter credentials", new[] { "OK", "Cancel" }));
+            // Single-button CODESYS alert boxes
+            Assert.IsTrue(DeviceLogonWatchdog.IsSafeAutoDismissErrorDialog("CODESYS", "Any single-button notice", new[] { "确定" }));
+            Assert.IsTrue(DeviceLogonWatchdog.IsSafeAutoDismissErrorDialog("CODESYS", "Invalid user authentication on the target", new[] { "OK" }));
+            // Multi-button known fatal login/auth errors
+            Assert.IsTrue(DeviceLogonWatchdog.IsSafeAutoDismissErrorDialog("CODESYS", "Invalid user authentication on the target", new[] { "Yes", "No" }));
+            Assert.IsTrue(DeviceLogonWatchdog.IsSafeAutoDismissErrorDialog("CODESYS", "目标设备无效用户验证", new[] { "是(&Y)", "否(&N)" }));
+            Assert.IsTrue(DeviceLogonWatchdog.IsSafeAutoDismissErrorDialog("CODESYS", "No connection to the device. Please rescan your network.", new[] { "OK", "Cancel" }));
+            // Multi-button unknown prompt must NOT be auto-dismissed
+            Assert.IsFalse(DeviceLogonWatchdog.IsSafeAutoDismissErrorDialog("CODESYS", "Do you want to delete all applications?", new[] { "Yes", "No" }));
+            // Non-CODESYS title must NOT be auto-dismissed
+            Assert.IsFalse(DeviceLogonWatchdog.IsSafeAutoDismissErrorDialog("Other App", "Invalid user authentication on the target", new[] { "OK" }));
+        }
+
+        [TestMethod]
+        public void TestFormatModalDialogSummary_InvalidUserAuthAndZeroThreadSafe()
+        {
+            string summary = DeviceLogonWatchdog.FormatModalDialogSummary(
+                "#32770",
+                "CODESYS",
+                new[] { "Invalid user authentication on the target" },
+                new[] { "OK" });
+            Assert.AreEqual(
+                "Dialog(class='#32770', title='CODESYS', text='Invalid user authentication on the target', buttons=[OK])",
+                summary);
+
+            var dismissed = DeviceLogonWatchdog.InspectAndDismissLoginErrorDialogs(0);
+            Assert.IsNotNull(dismissed);
+            Assert.AreEqual(0, dismissed.Count);
+
+            DeviceLogonWatchdog.StartPostFailureErrorSweep(0, 100);
+            DeviceLogonWatchdog.CancelPostFailureErrorSweep();
+        }
     }
 }
