@@ -354,8 +354,8 @@ namespace CodesysMcp
                         },
                         instructions =
                             readOnlyBanner +
-                            "CODESYS Native MCP Server (65 tools). Key capability groups & workflows:\n" +
-                            "1. Project & Instances: get_project_info, list_codesys_instances, switch_codesys_instance, create_project, open_project, save_project, close_project, get_project_tree, get_devices, get_pou_list, get_task_configuration, configure_task, list_libraries.\n" +
+                            "CODESYS Native MCP Server (73 tools). Key capability groups & workflows:\n" +
+                            "1. Project, Libraries & Instances: get_project_info, list_codesys_instances, switch_codesys_instance, create_project, create_library_project, set_project_info, open_project, save_project, close_project, get_project_tree, get_task_configuration, configure_task, list_libraries, check_all_pool_objects, save_compiled_library, install_library, uninstall_library, add_library, remove_library.\n" +
                             "2. Code & Refactoring: read_pou, edit_pou (preferred for surgical block edits), write_pou (full replacement), create_pou, create_method, rename_pou, move_pou, delete_pou, search_code.\n" +
                             "3. Build & Diagnostics: compile_project, get_compiler_messages, get_ide_messages, get_ui_indicator_status, get_diagnostics_summary, export_log_snapshot.\n" +
                             "4. Online PLC & Testing: plc_login (mode=try_online_change|download, ensure_running=true), plc_logout, plc_control, get_online_status, read_variables, write_variable, write_struct, pulse_variable, wait_for_variable, force_variable.\n" +
@@ -1139,7 +1139,72 @@ namespace CodesysMcp
                     bool libRec = args.ContainsKey("recursive") && args["recursive"] != null && Convert.ToBoolean(args["recursive"]);
                     bool libSys = !args.ContainsKey("include_system") || args["include_system"] == null || Convert.ToBoolean(args["include_system"]);
                     string libFilter = args.ContainsKey("filter") ? args["filter"]?.ToString() : null;
-                    return CodesysOperations.ListLibraries(libApp, libRec, libSys, libFilter);
+                    string libScope = args.ContainsKey("scope") ? args["scope"]?.ToString() : "auto";
+                    return CodesysOperations.ListLibraries(libApp, libRec, libSys, libFilter, libScope);
+
+                case "create_library_project":
+                    string clPath = args.ContainsKey("path") ? args["path"]?.ToString() : null;
+                    string clCompany = args.ContainsKey("company") ? args["company"]?.ToString() : null;
+                    string clTitle = args.ContainsKey("title") ? args["title"]?.ToString() : null;
+                    string clVersion = args.ContainsKey("version") ? args["version"]?.ToString() : null;
+                    string clNs = args.ContainsKey("default_namespace") ? args["default_namespace"]?.ToString() : null;
+                    string clAuthor = args.ContainsKey("author") ? args["author"]?.ToString() : null;
+                    string clDesc = args.ContainsKey("description") ? args["description"]?.ToString() : null;
+                    bool? clReleased = (args.ContainsKey("released") && args["released"] != null) ? (bool?)Convert.ToBoolean(args["released"]) : null;
+                    string clTpl = args.ContainsKey("template") ? args["template"]?.ToString() : "empty";
+                    bool clClose = !args.ContainsKey("close_existing") || args["close_existing"] == null || Convert.ToBoolean(args["close_existing"]);
+                    return CodesysOperations.CreateLibraryProject(clPath, clCompany, clTitle, clVersion, clNs, clAuthor, clDesc, clReleased, clTpl, clClose);
+
+                case "set_project_info":
+                    string spiCompany = args.ContainsKey("company") ? args["company"]?.ToString() : null;
+                    string spiTitle = args.ContainsKey("title") ? args["title"]?.ToString() : null;
+                    string spiVersion = args.ContainsKey("version") ? args["version"]?.ToString() : null;
+                    string spiNs = args.ContainsKey("default_namespace") ? args["default_namespace"]?.ToString() : null;
+                    string spiAuthor = args.ContainsKey("author") ? args["author"]?.ToString() : null;
+                    string spiDesc = args.ContainsKey("description") ? args["description"]?.ToString() : null;
+                    bool? spiReleased = (args.ContainsKey("released") && args["released"] != null) ? (bool?)Convert.ToBoolean(args["released"]) : null;
+                    return CodesysOperations.SetProjectInfo(spiCompany, spiTitle, spiVersion, spiNs, spiAuthor, spiDesc, spiReleased);
+
+                case "check_all_pool_objects":
+                    string capoMinSev = (args.ContainsKey("min_severity") && args["min_severity"] != null) ? args["min_severity"].ToString() : "Warning";
+                    return CodesysOperations.CheckAllPoolObjects(capoMinSev);
+
+                case "save_compiled_library":
+                    string sclOut = args.ContainsKey("output_path") ? args["output_path"]?.ToString() : null;
+                    bool sclCheck = !args.ContainsKey("check_before_export") || args["check_before_export"] == null || Convert.ToBoolean(args["check_before_export"]);
+                    bool sclSave = !args.ContainsKey("save_source_library") || args["save_source_library"] == null || Convert.ToBoolean(args["save_source_library"]);
+                    return CodesysOperations.SaveCompiledLibrary(sclOut, sclCheck, sclSave);
+
+                case "install_library":
+                    string ilPath = args.ContainsKey("file_path") ? args["file_path"]?.ToString() : null;
+                    string ilRepo = args.ContainsKey("repository") ? args["repository"]?.ToString() : null;
+                    bool ilOverwrite = !args.ContainsKey("overwrite") || args["overwrite"] == null || Convert.ToBoolean(args["overwrite"]);
+                    bool ilCompiled = !args.ContainsKey("compiled") || args["compiled"] == null || Convert.ToBoolean(args["compiled"]);
+                    bool ilCheck = !args.ContainsKey("check_before_export") || args["check_before_export"] == null || Convert.ToBoolean(args["check_before_export"]);
+                    return CodesysOperations.InstallLibrary(ilPath, ilRepo, ilOverwrite, ilCompiled, ilCheck);
+
+                case "uninstall_library":
+                    string ulName = args.ContainsKey("name") ? args["name"]?.ToString() : null;
+                    string ulVer = args.ContainsKey("version") ? args["version"]?.ToString() : null;
+                    string ulComp = args.ContainsKey("company") ? args["company"]?.ToString() : null;
+                    string ulRepo = args.ContainsKey("repository") ? args["repository"]?.ToString() : null;
+                    return CodesysOperations.UninstallLibrary(ulName, ulVer, ulComp, ulRepo);
+
+                case "add_library":
+                    string alName = args.ContainsKey("name") ? args["name"]?.ToString() : null;
+                    string alVer = args.ContainsKey("version") ? args["version"]?.ToString() : null;
+                    string alComp = args.ContainsKey("company") ? args["company"]?.ToString() : null;
+                    bool alPlaceholder = args.ContainsKey("as_placeholder") && args["as_placeholder"] != null && Convert.ToBoolean(args["as_placeholder"]);
+                    string alDefRes = args.ContainsKey("default_resolution") ? args["default_resolution"]?.ToString() : null;
+                    string alScope = args.ContainsKey("scope") ? args["scope"]?.ToString() : "auto";
+                    string alApp = args.ContainsKey("app_name") ? args["app_name"]?.ToString() : null;
+                    return CodesysOperations.AddLibrary(alName, alVer, alComp, alPlaceholder, alDefRes, alScope, alApp);
+
+                case "remove_library":
+                    string rlName = args.ContainsKey("name") ? args["name"]?.ToString() : null;
+                    string rlScope = args.ContainsKey("scope") ? args["scope"]?.ToString() : "auto";
+                    string rlApp = args.ContainsKey("app_name") ? args["app_name"]?.ToString() : null;
+                    return CodesysOperations.RemoveLibrary(rlName, rlScope, rlApp);
 
                 case "control_trace":
                     string ctName = args.ContainsKey("trace_name") && !string.IsNullOrEmpty(args["trace_name"]?.ToString())

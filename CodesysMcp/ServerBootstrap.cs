@@ -124,6 +124,10 @@ namespace CodesysMcp
             var projs = CodesysContext.Projects;
             var sys = CodesysContext.RawSystem ?? CodesysContext.System;
             var onl = CodesysContext.Online;
+            if (CodesysContext.LibraryManager != null)
+            {
+                AppDomain.CurrentDomain.SetData("CodesysMcp_LibraryManager", CodesysContext.LibraryManager);
+            }
 
             var reloadThread = new Thread(() =>
             {

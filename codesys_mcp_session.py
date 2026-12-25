@@ -148,6 +148,12 @@ try:
     except NameError:
         pass
 
+    lib_mgr = None
+    try:
+        lib_mgr = librarymanager
+    except NameError:
+        pass
+
     # Proactively configure default device logon credentials to eliminate "Device User Logon" popup
     dev_user = os.environ.get("CODESYS_DEVICE_USER", "admin")
     dev_pass = os.environ.get("CODESYS_DEVICE_PASSWORD", "")
@@ -173,6 +179,8 @@ try:
 
     log("Starting C# Stdio/Pipe MCP Server v%s on pipe: %s via direct assembly load..." % (server_version, pipe_name))
     System.AppDomain.CurrentDomain.SetData("CodesysMcp_SourceDllPath", DLL_PATH)
+    if lib_mgr is not None:
+        System.AppDomain.CurrentDomain.SetData("CodesysMcp_LibraryManager", lib_mgr)
     bootstrap_type = asm.GetType("CodesysMcp.ServerBootstrap")
     param_types = System.Array[System.Type]([System.Object, System.Object, System.Object, System.String])
     start_method = bootstrap_type.GetMethod("Start", param_types)
@@ -205,7 +213,7 @@ try:
     proj_arg = os.environ.get("CODESYS_MCP_PROJECT")
     if not proj_arg:
         for arg in sys.argv[1:]:
-            if arg.lower().endswith(".project") and os.path.exists(arg):
+            if (arg.lower().endswith(".project") or arg.lower().endswith(".library")) and os.path.exists(arg):
                 proj_arg = arg
                 break
 

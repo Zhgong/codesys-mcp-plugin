@@ -30,7 +30,7 @@ namespace CodesysMcpTests
 
             var tools = result["tools"] as ArrayList;
             Assert.IsNotNull(tools, "tools array should not be null");
-            Assert.AreEqual(65, tools.Count, "Expected exactly 65 registered tools");
+            Assert.AreEqual(73, tools.Count, "Expected exactly 73 registered tools");
 
             var expectedTools = new HashSet<string>
             {
@@ -98,6 +98,14 @@ namespace CodesysMcpTests
                 "get_task_configuration",
                 "configure_task",
                 "list_libraries",
+                "create_library_project",
+                "set_project_info",
+                "check_all_pool_objects",
+                "save_compiled_library",
+                "install_library",
+                "uninstall_library",
+                "add_library",
+                "remove_library",
                 "reload_plugin"
             };
 

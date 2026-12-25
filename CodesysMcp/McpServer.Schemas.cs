@@ -61,6 +61,8 @@ namespace CodesysMcp
             "import_visu_xml",
             "create_visualization",
             "edit_visualization",
+            "uninstall_library",
+            "remove_library",
             "reload_plugin"
         };
 
@@ -68,6 +70,12 @@ namespace CodesysMcp
         {
             "open_project",
             "create_project",
+            "create_library_project",
+            "set_project_info",
+            "check_all_pool_objects",
+            "save_compiled_library",
+            "install_library",
+            "add_library",
             "save_project",
             "compile_project",
             "sync_sources_to_disk",
@@ -1281,17 +1289,158 @@ new
                 new
                 {
                     name = "list_libraries",
-                    description = "List referenced libraries in the active application's Library Manager (read-only), including placeholders, default/effective resolutions, namespaces, managed library versions, and system library flags.",
+                    description = "List referenced libraries in the active application's or project-level (POUs) Library Manager (read-only), including placeholders, default/effective resolutions, namespaces, managed library versions, and system library flags.",
                     inputSchema = new
                     {
                         type = "object",
                         properties = new
                         {
                             app_name = new { type = "string", description = "Optional application name (defaults to the active application)." },
+                            scope = new { type = "string", description = "Optional Library Manager target scope: 'auto' (default; Application first, then project/POUs), 'application', or 'project'.", @enum = new[] { "auto", "application", "project" } },
                             recursive = new { type = "boolean", description = "Include transitive library dependencies (default: false)." },
                             include_system = new { type = "boolean", description = "Include system libraries (default: true)." },
                             filter = new { type = "string", description = "Optional case-insensitive substring filter over library name, namespace, placeholder, resolution, title, or company." }
                         }
+                    }
+                },
+                new
+                {
+                    name = "create_library_project",
+                    description = "Create a new CODESYS .library project (without a Device node) and optionally initialize its Project Information metadata (company, title, version, default_namespace, author, description, released).",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            path = new { type = "string", description = "Destination file path ('.library' extension appended automatically if omitted)." },
+                            company = new { type = "string", description = "Optional company name for Project Information." },
+                            title = new { type = "string", description = "Optional library title (defaults to filename stem)." },
+                            version = new { type = "string", description = "Optional library version (e.g. '1.0.0.0' or '1.2.3')." },
+                            default_namespace = new { type = "string", description = "Optional IEC 61131-3 default namespace identifier." },
+                            author = new { type = "string", description = "Optional author string." },
+                            description = new { type = "string", description = "Optional library description." },
+                            released = new { type = "boolean", description = "Optional released flag." },
+                            template = new { type = "string", description = "Library template: 'empty' (default) or 'standard' (CODESYS_Template.library).", @enum = new[] { "empty", "standard" } },
+                            close_existing = new { type = "boolean", description = "Close the currently open project/library first (default: true)." }
+                        },
+                        required = new[] { "path" }
+                    }
+                },
+                new
+                {
+                    name = "set_project_info",
+                    description = "Update Project Information metadata (company, title, version, default_namespace, author, description, released) on the active project or .library file.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            company = new { type = "string", description = "Optional company name." },
+                            title = new { type = "string", description = "Optional project/library title." },
+                            version = new { type = "string", description = "Optional version string (e.g. '1.0.0.0' or '1.2.3')." },
+                            default_namespace = new { type = "string", description = "Optional IEC 61131-3 default namespace identifier." },
+                            author = new { type = "string", description = "Optional author string." },
+                            description = new { type = "string", description = "Optional description string." },
+                            released = new { type = "boolean", description = "Optional released flag." }
+                        }
+                    }
+                },
+                new
+                {
+                    name = "check_all_pool_objects",
+                    description = "Run IScriptProject5.check_all_pool_objects() to compile/validate all POUs, DUTs, GVLs, and interfaces in the POUs pool (especially for .library projects that have no Application) and return compiler message counts and diagnostics.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            min_severity = new { type = "string", description = "Minimum message severity to include: 'Error', 'Warning' (default), or 'Information'.", @enum = new[] { "Error", "Warning", "Information" } }
+                        }
+                    }
+                },
+                new
+                {
+                    name = "save_compiled_library",
+                    description = "Optionally run check_all_pool_objects() and save the active .library, then export a .compiled-library via IScriptProject5.save_as_compiled_library(). Requires company, title, and version metadata to be set.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            output_path = new { type = "string", description = "Optional destination .compiled-library path (defaults to the active library's path with .compiled-library extension)." },
+                            check_before_export = new { type = "boolean", description = "Run check_all_pool_objects() and abort if errors exist (default: true)." },
+                            save_source_library = new { type = "boolean", description = "Save the source .library before exporting (default: true)." }
+                        }
+                    }
+                },
+                new
+                {
+                    name = "install_library",
+                    description = "Install a .library or .compiled-library into a local CODESYS Library Repository (priority: editable 'User' -> first editable -> 'System' fallback). When file_path is omitted and a .library project is open, automatically checks pool objects, exports .compiled-library (when compiled=true), and installs it in one step.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            file_path = new { type = "string", description = "Optional explicit path to an existing .library or .compiled-library file." },
+                            repository = new { type = "string", description = "Optional target repository name or root folder (defaults to editable 'User', then first editable repo, then 'System')." },
+                            overwrite = new { type = "boolean", description = "Overwrite an existing library with the same identity/version (default: true)." },
+                            compiled = new { type = "boolean", description = "When file_path is omitted, export and install a .compiled-library instead of source .library (default: true)." },
+                            check_before_export = new { type = "boolean", description = "When exporting from the open .library, run check_all_pool_objects() first and abort on errors (default: true)." }
+                        }
+                    }
+                },
+                new
+                {
+                    name = "uninstall_library",
+                    description = "Uninstall a managed library from a local CODESYS Library Repository (searches 'User' -> editable -> 'System' by default). Fails closed if multiple matches exist without disambiguating version/company/repository.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            name = new { type = "string", description = "Library display name, title, or default namespace to uninstall." },
+                            version = new { type = "string", description = "Optional exact version filter (e.g. '1.0.0.0' or '*')." },
+                            company = new { type = "string", description = "Optional company filter." },
+                            repository = new { type = "string", description = "Optional repository name or root folder filter." }
+                        },
+                        required = new[] { "name" }
+                    }
+                },
+                new
+                {
+                    name = "add_library",
+                    description = "Idempotently add a managed library or placeholder reference to the active Application's or project-level (POUs) Library Manager. Refuses Application-scope edits while logged into a PLC.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            name = new { type = "string", description = "Library title, display name, default namespace, or placeholder name." },
+                            version = new { type = "string", description = "Optional version filter (e.g. '1.0.0.0' or '*')." },
+                            company = new { type = "string", description = "Optional company filter." },
+                            as_placeholder = new { type = "boolean", description = "Add as a placeholder reference instead of a direct managed library (default: false)." },
+                            default_resolution = new { type = "string", description = "Optional default resolution string when as_placeholder=true." },
+                            scope = new { type = "string", description = "Target Library Manager scope: 'auto' (default), 'application', or 'project'.", @enum = new[] { "auto", "application", "project" } },
+                            app_name = new { type = "string", description = "Optional application name when targeting an application Library Manager." }
+                        },
+                        required = new[] { "name" }
+                    }
+                },
+                new
+                {
+                    name = "remove_library",
+                    description = "Remove a library or placeholder reference from the active Application's or project-level (POUs) Library Manager. Refuses Application-scope edits while logged into a PLC.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            name = new { type = "string", description = "Library reference name, title, namespace, or placeholder name to remove." },
+                            scope = new { type = "string", description = "Target Library Manager scope: 'auto' (default), 'application', or 'project'.", @enum = new[] { "auto", "application", "project" } },
+                            app_name = new { type = "string", description = "Optional application name when targeting an application Library Manager." }
+                        },
+                        required = new[] { "name" }
                     }
                 },
                 new

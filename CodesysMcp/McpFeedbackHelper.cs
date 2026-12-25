@@ -50,7 +50,15 @@ namespace CodesysMcp
                 { "set_task_interval", "configure_task(task_name=\"...\", interval=\"...\")" },
                 { "get_libraries", "list_libraries()" },
                 { "list_library_manager", "list_libraries()" },
-                { "get_library_manager", "list_libraries()" }
+                { "get_library_manager", "list_libraries()" },
+                { "create_library", "create_library_project(path=\"...\")" },
+                { "update_project_info", "set_project_info(...)" },
+                { "compile_library", "save_compiled_library()" },
+                { "export_compiled_library", "save_compiled_library()" },
+                { "build_and_install_library", "install_library()" },
+                { "add_library_reference", "add_library(name=\"...\")" },
+                { "remove_library_reference", "remove_library(name=\"...\")" },
+                { "delete_library", "uninstall_library(name=\"...\")" }
             };
 
         public static string SuggestClosestTool(string unknownTool, IEnumerable<string> registeredTools)

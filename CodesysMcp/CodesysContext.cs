@@ -1,6 +1,9 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
+using System.Linq;
+using System.Reflection;
 using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Threading;
@@ -17,6 +20,7 @@ namespace CodesysMcp
         public static IScriptProjects Projects { get; private set; }
         public static ISystem System { get; private set; }
         public static object Online { get; private set; }
+        public static ILibManager LibraryManager { get; private set; }
         public static object RawSystem => _rawSystem;
         private static object _rawSystem;
         private static Thread _primaryThread;
@@ -27,15 +31,307 @@ namespace CodesysMcp
         public static bool HasOnline => Online != null;
         public static bool IsInitialized => Projects != null && System != null;
 
+        public static void SetLibraryManagerForTesting(ILibManager manager)
+        {
+            LibraryManager = manager;
+        }
+
         public static void Initialize(object projectsObj, object systemObj, object onlineObj = null)
         {
             _rawSystem = systemObj;
             Projects = (IScriptProjects)projectsObj;
             System = (ISystem)systemObj;
             Online = onlineObj;
+            if (LibraryManager == null)
+            {
+                LibraryManager = AppDomain.CurrentDomain.GetData("CodesysMcp_LibraryManager") as ILibManager;
+            }
             _primaryThread = Thread.CurrentThread;
             _syncContext = SynchronizationContext.Current;
             CodesysOnlineHelper.EnsureExecutionStack();
+        }
+
+        public static ILibManager ResolveLibraryManager()
+        {
+            if (LibraryManager != null)
+            {
+                return LibraryManager;
+            }
+
+            try
+            {
+                var fromDomain = AppDomain.CurrentDomain.GetData("CodesysMcp_LibraryManager") as ILibManager;
+                if (fromDomain != null)
+                {
+                    LibraryManager = fromDomain;
+                    return LibraryManager;
+                }
+            }
+            catch { }
+
+            // Dynamic hot-reload resolution (verified on CODESYS 3.5.20.50 & 3.5.22.20):
+            // ScriptDriverLibManObject.LibManager(IScriptExecutor) stores _executor and delegates
+            // repository management directly to APEnvironment.ManagedLibraryMgr.
+            try
+            {
+                Type libMgrType = null;
+                Type apEnvType = null;
+                foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
+                {
+                    string asmName = null;
+                    try { asmName = asm.GetName().Name; } catch { }
+                    if (string.IsNullOrEmpty(asmName)) continue;
+                    if (asmName.IndexOf("ScriptDriverLibManObject", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        libMgrType = libMgrType ?? asm.GetType("_3S.CoDeSys.ScriptDriverLibManObject.LibManager", false);
+                        apEnvType = apEnvType ?? asm.GetType("_3S.CoDeSys.ScriptDriverLibManObject.APEnvironment", false);
+                        if (libMgrType != null && apEnvType != null) break;
+                    }
+                }
+
+                if (libMgrType != null)
+                {
+                    object executor = TryExtractScriptExecutor(_rawSystem);
+                    try
+                    {
+                        var created = Activator.CreateInstance(
+                            libMgrType,
+                            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+                            null,
+                            new object[] { executor },
+                            null) as ILibManager;
+                        if (created != null)
+                        {
+                            LibraryManager = created;
+                            try { AppDomain.CurrentDomain.SetData("CodesysMcp_LibraryManager", created); } catch { }
+                            return created;
+                        }
+                    }
+                    catch { }
+                }
+
+                if (apEnvType != null)
+                {
+                    var prop = apEnvType.GetProperty("ManagedLibraryMgr", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+                    object rawMgr = prop?.GetValue(null, null);
+                    if (rawMgr != null)
+                    {
+                        var adapter = new ReflectedManagedLibraryManagerAdapter(rawMgr);
+                        LibraryManager = adapter;
+                        return adapter;
+                    }
+                }
+            }
+            catch { }
+
+            return null;
+        }
+
+        private static object TryExtractScriptExecutor(object rawSystem)
+        {
+            if (rawSystem == null) return null;
+            try
+            {
+                Type t = rawSystem.GetType();
+                while (t != null && t != typeof(object))
+                {
+                    foreach (var f in t.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+                    {
+                        if (typeof(IScriptExecutor).IsAssignableFrom(f.FieldType))
+                        {
+                            var val = f.GetValue(rawSystem);
+                            if (val != null) return val;
+                        }
+                    }
+                    t = t.BaseType;
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        private sealed class ReflectedLibRepositoryAdapter : ILibRepository
+        {
+            public object Raw { get; }
+            public ReflectedLibRepositoryAdapter(object raw) { Raw = raw; }
+            public bool editable => GetBool(Raw, "Editable");
+            public string name => GetString(Raw, "Name");
+            public string root_folder => GetString(Raw, "RootFolder");
+
+            private static bool GetBool(object o, string p)
+            {
+                try { var v = o?.GetType().GetProperty(p)?.GetValue(o, null); return v != null && Convert.ToBoolean(v); } catch { return false; }
+            }
+            private static string GetString(object o, string p)
+            {
+                try { return o?.GetType().GetProperty(p)?.GetValue(o, null)?.ToString(); } catch { return null; }
+            }
+        }
+
+        private sealed class ReflectedManagedLibAdapter : IManagedLib
+        {
+            public object Raw { get; }
+            public ReflectedManagedLibAdapter(object raw) { Raw = raw; }
+            public string displayname => GetString(Raw, "DisplayName");
+            public string company => GetString(Raw, "Company");
+            public string title => GetString(Raw, "Title");
+            public Version version
+            {
+                get
+                {
+                    try { return Raw?.GetType().GetProperty("Version")?.GetValue(Raw, null) as Version; } catch { return null; }
+                }
+            }
+            public string default_namespace => GetString(Raw, "DefaultNamespace");
+            public IList<object> dependencies
+            {
+                get
+                {
+                    try
+                    {
+                        var val = Raw?.GetType().GetProperty("Dependencies")?.GetValue(Raw, null) as string[];
+                        return val != null ? val.Cast<object>().ToList() : new List<object>();
+                    }
+                    catch { return new List<object>(); }
+                }
+            }
+            public IList<object> categories => new List<object>();
+
+            private static string GetString(object o, string p)
+            {
+                try { return o?.GetType().GetProperty(p)?.GetValue(o, null)?.ToString(); } catch { return null; }
+            }
+        }
+
+        private sealed class ReflectedManagedLibraryManagerAdapter : ILibManager
+        {
+            private readonly object _raw;
+            public ReflectedManagedLibraryManagerAdapter(object raw) { _raw = raw; }
+
+            public IList<object> repositories
+            {
+                get
+                {
+                    var list = new List<object>();
+                    var m = _raw.GetType().GetMethod("GetAllRepositories", Type.EmptyTypes);
+                    var rawRepos = m?.Invoke(_raw, null) as Array;
+                    if (rawRepos != null)
+                    {
+                        foreach (var r in rawRepos)
+                        {
+                            if (r != null) list.Add(new ReflectedLibRepositoryAdapter(r));
+                        }
+                    }
+                    return list;
+                }
+            }
+
+            public IList<object> categories => new List<object>();
+            public IList<object> top_level_categories => new List<object>();
+
+            public ILibRepository insert_repository(string rootfolder, string name, int index)
+                => throw new NotSupportedException("insert_repository is not supported by the fallback adapter.");
+            public void move_repository(ILibRepository repository, int new_index)
+                => throw new NotSupportedException("move_repository is not supported by the fallback adapter.");
+            public void remove_repository(ILibRepository repository, bool delete_on_disk)
+                => throw new NotSupportedException("remove_repository is not supported by the fallback adapter.");
+            public void update_repository(ILibRepository repository, string new_name, string new_location, bool copy_libraries)
+                => throw new NotSupportedException("update_repository is not supported by the fallback adapter.");
+            public ILibCategory get_category(Guid guid) => null;
+
+            public string get_file_path(IManagedLib library)
+            {
+                var adapter = library as ReflectedManagedLibAdapter;
+                if (adapter == null) return null;
+                var m = FindMethod(_raw.GetType(), "GetFilePath", 1);
+                return m?.Invoke(_raw, new object[] { adapter.Raw })?.ToString();
+            }
+
+            public IManagedLib install_library(string filepath, ILibRepository repository, bool overwrite)
+            {
+                var repoAdapter = repository as ReflectedLibRepositoryAdapter;
+                if (repoAdapter == null) throw new ArgumentException("Repository instance does not match fallback adapter.");
+                var m = FindMethod(_raw.GetType(), "InstallLibrary", 3);
+                if (m == null) throw new MissingMethodException("IManagedLibraryManager.InstallLibrary(repo, path, overwrite) not found.");
+                var installed = m.Invoke(_raw, new object[] { repoAdapter.Raw, filepath, overwrite });
+                return installed != null ? new ReflectedManagedLibAdapter(installed) : null;
+            }
+
+            public void uninstall_library(ILibRepository repository, IManagedLib library)
+            {
+                var repoAdapter = repository as ReflectedLibRepositoryAdapter;
+                var libAdapter = library as ReflectedManagedLibAdapter;
+                if (repoAdapter == null || libAdapter == null) throw new ArgumentException("Repository or library instance does not match fallback adapter.");
+                var m = FindMethod(_raw.GetType(), "UninstallLibrary", 2);
+                if (m == null) throw new MissingMethodException("IManagedLibraryManager.UninstallLibrary(repo, library) not found.");
+                m.Invoke(_raw, new object[] { repoAdapter.Raw, libAdapter.Raw });
+            }
+
+            public IManagedLib get_library(string name, ILibRepository repository)
+            {
+                var repoAdapter = repository as ReflectedLibRepositoryAdapter;
+                if (repoAdapter == null) return null;
+                var m = FindMethod(_raw.GetType(), "GetLibrary", 2);
+                var rawLib = m?.Invoke(_raw, new object[] { repoAdapter.Raw, name });
+                return rawLib != null ? new ReflectedManagedLibAdapter(rawLib) : null;
+            }
+
+            public IList<object> get_all_libraries(ILibRepository repository)
+            {
+                var result = new List<object>();
+                var repoAdapter = repository as ReflectedLibRepositoryAdapter;
+                if (repoAdapter == null) return result;
+                var m = _raw.GetType().GetMethods().FirstOrDefault(x => x.Name == "GetAllLibraries" && x.GetParameters().Length == 1 && x.GetParameters()[0].ParameterType != typeof(bool));
+                var rawLibs = m?.Invoke(_raw, new object[] { repoAdapter.Raw }) as Array;
+                if (rawLibs != null)
+                {
+                    foreach (var l in rawLibs)
+                    {
+                        if (l != null) result.Add(new ReflectedManagedLibAdapter(l));
+                    }
+                }
+                return result;
+            }
+
+            public IList<object> get_all_libraries(bool exclude_shadowed_libs)
+            {
+                var result = new List<object>();
+                var m = _raw.GetType().GetMethods().FirstOrDefault(x => x.Name == "GetAllLibraries" && x.GetParameters().Length == 1 && x.GetParameters()[0].ParameterType == typeof(bool));
+                var rawLibs = m?.Invoke(_raw, new object[] { exclude_shadowed_libs }) as Array;
+                if (rawLibs != null)
+                {
+                    foreach (var l in rawLibs)
+                    {
+                        if (l != null) result.Add(new ReflectedManagedLibAdapter(l));
+                    }
+                }
+                return result;
+            }
+
+            public IList<object> find_library(string display_name)
+            {
+                var result = new List<object>();
+                foreach (var item in get_all_libraries(false))
+                {
+                    var lib = item as IManagedLib;
+                    if (lib != null && (
+                        string.Equals(lib.displayname, display_name, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(lib.title, display_name, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        result.Add(lib);
+                    }
+                }
+                return result;
+            }
+
+            private static MethodInfo FindMethod(Type t, string name, int paramCount)
+            {
+                foreach (var m in t.GetMethods(BindingFlags.Public | BindingFlags.Instance))
+                {
+                    if (m.Name == name && m.GetParameters().Length == paramCount) return m;
+                }
+                return null;
+            }
         }
 
         public static IExtendedObject<IScriptProject> PrimaryProjectExtended
