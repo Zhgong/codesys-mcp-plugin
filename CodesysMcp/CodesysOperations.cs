@@ -33,10 +33,12 @@ namespace CodesysMcp
     public class ProjectInfoResult
     {
         public bool isOpen { get; set; }
+        public bool isLibrary { get; set; }
         public string path { get; set; }
         public string name { get; set; }
         public bool isDirty { get; set; }
         public string activeApplication { get; set; }
+        public ProjectMetadataInfo projectMetadata { get; set; }
         public bool mirrorEnabled { get; set; }
         public string mirrorDir { get; set; }
         public string mirrorMode { get; set; }
@@ -282,6 +284,13 @@ namespace CodesysMcp
             _lastCompileWarnings = warnings;
         }
 
+        internal static IExtendedObject<IScriptObject> SafeGetActiveApplication(IScriptProject proj)
+        {
+            if (proj == null) return null;
+            try { return proj.active_application; }
+            catch { return null; }
+        }
+
         public static ProjectInfoResult GetProjectInfo()
         {
             return CodesysContext.RunOnPrimaryThread(() =>
@@ -336,7 +345,7 @@ namespace CodesysMcp
 
                 string path = proj.path ?? string.Empty;
                 string name = !string.IsNullOrEmpty(path) ? Path.GetFileName(path) : "Untitled";
-                var activeAppExt = proj.active_application;
+                var activeAppExt = SafeGetActiveApplication(proj);
                 string appName = null;
                 if (activeAppExt != null)
                 {
@@ -347,13 +356,17 @@ namespace CodesysMcp
                 bool mirrorActive = SourceMirrorHelper.HasActiveMirror;
                 string activeMirrorDir = mirrorActive ? SourceMirrorHelper.ActiveMirrorDirectory : null;
                 bool mirrorGit = mirrorActive && !string.IsNullOrWhiteSpace(activeMirrorDir) && Directory.Exists(Path.Combine(activeMirrorDir, ".git"));
+                bool isLib = IsLibraryProject(proj);
+                ProjectMetadataInfo metadata = ReadProjectMetadataSafe(proj);
                 return new ProjectInfoResult
                 {
                     isOpen = true,
+                    isLibrary = isLib,
                     path = path,
                     name = name,
                     isDirty = proj.dirty,
                     activeApplication = appName,
+                    projectMetadata = metadata,
                     mirrorEnabled = mirrorActive,
                     mirrorDir = activeMirrorDir,
                     mirrorMode = mirrorActive ? "one-way (CODESYS -> .st)" : "disabled",
@@ -744,8 +757,7 @@ namespace CodesysMcp
             // Support dot, slash, or backslash notation: e.g. "FB_Test_ForceSensor.Reset" or "Tests/Framework/FB_TestCase"
             if (name.Contains(".") || name.Contains("/") || name.Contains("\\"))
             {
-                char sep = name.Contains("/") ? '/' : (name.Contains("\\") ? '\\' : '.');
-                var dotIdx = name.LastIndexOf(sep);
+                var dotIdx = Math.Max(Math.Max(name.LastIndexOf('/'), name.LastIndexOf('\\')), name.LastIndexOf('.'));
                 var parentName = name.Substring(0, dotIdx);
                 var childName = name.Substring(dotIdx + 1);
                 var parent = FindObjectByName(parentName);
@@ -789,7 +801,7 @@ namespace CodesysMcp
         public static object GetActiveApplicationObject(IScriptProject proj)
         {
             if (proj == null) return null;
-            var activeAppExt = proj.active_application;
+            var activeAppExt = SafeGetActiveApplication(proj);
             if (activeAppExt != null) return activeAppExt;
 
             var treeObj = proj as IScriptTreeObject;

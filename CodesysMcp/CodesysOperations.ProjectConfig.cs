@@ -89,6 +89,7 @@ namespace CodesysMcp
     public class LibraryListResult
     {
         public bool success { get; set; }
+        public string scope { get; set; }
         public string applicationName { get; set; }
         public string libraryManagerName { get; set; }
         public bool recursive { get; set; }
@@ -947,7 +948,7 @@ namespace CodesysMcp
                 return null;
             }
 
-            var activeApp = proj.active_application;
+            var activeApp = SafeGetActiveApplication(proj);
             if (activeApp != null)
             {
                 resolvedAppName = CodesysOnlineHelper.TryExtractScriptObjectName(activeApp);
@@ -1460,11 +1461,139 @@ namespace CodesysMcp
             }
         }
 
+        internal static bool ResolveLibraryManagerContainer(
+            IScriptProject proj,
+            string scope,
+            string appName,
+            out object libManNode,
+            out object libManExt,
+            out string resolvedScope,
+            out string resolvedAppName,
+            out string error,
+            bool createIfMissing = false)
+        {
+            libManNode = null;
+            libManExt = null;
+            resolvedScope = null;
+            resolvedAppName = null;
+            error = null;
+
+            if (proj == null)
+            {
+                error = "No active CODESYS project is currently open.";
+                return false;
+            }
+
+            string normScope = string.IsNullOrWhiteSpace(scope) ? "auto" : scope.Trim().ToLowerInvariant();
+            if (normScope == "app") normScope = "application";
+            else if (normScope == "pous" || normScope == "pool") normScope = "project";
+
+            if (normScope != "auto" && normScope != "application" && normScope != "project")
+            {
+                error = $"Invalid scope '{scope}'. Supported values: 'auto', 'application', 'project'.";
+                return false;
+            }
+
+            if (normScope == "project")
+            {
+                object projRoot = (object)CodesysContext.PrimaryProjectExtended ?? proj;
+                libManNode = TryGetLibManFromContainer(CodesysContext.PrimaryProjectExtended, out libManExt, createIfMissing);
+                if (libManExt == null) libManNode = TryGetLibManFromContainer(proj, out libManExt, createIfMissing);
+                if (libManExt == null)
+                {
+                    libManNode = FindChildByInterfaceOrTypeGuid(projRoot, "IScriptLibManObject", LibManTypeGuid, "Library Manager", 1);
+                    libManExt = FindExtensionByInterfaceName(libManNode, "IScriptLibManObject");
+                }
+                resolvedScope = "project";
+                if (libManExt == null)
+                {
+                    error = "No project-level (POUs) Library Manager object found in the active project.";
+                    return false;
+                }
+                return true;
+            }
+
+            bool explicitApp = normScope == "application" || !string.IsNullOrWhiteSpace(appName);
+            var appNode = ResolveTargetAppContainer(proj, appName, out resolvedAppName);
+            if (!string.IsNullOrWhiteSpace(appName) && appNode == null)
+            {
+                error = $"Application '{appName}' not found in the active project.";
+                return false;
+            }
+
+            if (appNode != null)
+            {
+                libManNode = TryGetLibManFromContainer(appNode, out libManExt, createIfMissing);
+                if (libManExt == null)
+                {
+                    libManNode = FindChildByInterfaceOrTypeGuid(appNode, "IScriptLibManObject", LibManTypeGuid, "Library Manager", 4);
+                    libManExt = FindExtensionByInterfaceName(libManNode, "IScriptLibManObject");
+                }
+                if (libManExt != null)
+                {
+                    resolvedScope = "application";
+                    return true;
+                }
+            }
+
+            if (explicitApp)
+            {
+                resolvedScope = "application";
+                error = appNode == null
+                    ? "No active application found in the active project. Pass scope='project' for a .library project or POUs-level Library Manager."
+                    : $"No Library Manager object found under application '{resolvedAppName}'.";
+                return false;
+            }
+
+            // Auto fallback: project-level / POUs Library Manager (e.g., .library projects where active_application is null)
+            object autoProjRoot = (object)CodesysContext.PrimaryProjectExtended ?? proj;
+            libManNode = TryGetLibManFromContainer(CodesysContext.PrimaryProjectExtended, out libManExt, createIfMissing);
+            if (libManExt == null) libManNode = TryGetLibManFromContainer(proj, out libManExt, createIfMissing);
+            if (libManExt == null)
+            {
+                libManNode = FindChildByInterfaceOrTypeGuid(autoProjRoot, "IScriptLibManObject", LibManTypeGuid, "Library Manager", 5);
+                libManExt = FindExtensionByInterfaceName(libManNode, "IScriptLibManObject");
+            }
+            resolvedScope = "project";
+            if (libManExt == null)
+            {
+                error = "No Library Manager object found in the active project.";
+                return false;
+            }
+            return true;
+        }
+
+        internal static object TryGetLibManFromContainer(object container, out object libManExt, bool createIfMissing = false)
+        {
+            libManExt = null;
+            if (container == null) return null;
+            var contExt = FindExtensionByInterfaceName(container, "IScriptLibManObjectContainer");
+            if (contExt == null) return null;
+            try
+            {
+                if (!createIfMissing)
+                {
+                    bool hasLibMan = Convert.ToBoolean(SafeGetProp(contExt, "has_library_manager"));
+                    if (!hasLibMan) return null;
+                }
+                var getLibMan = contExt.GetType().GetMethod("get_library_manager", BindingFlags.Public | BindingFlags.Instance, null, Type.EmptyTypes, null);
+                if (getLibMan != null)
+                {
+                    var node = getLibMan.Invoke(contExt, null);
+                    libManExt = FindExtensionByInterfaceName(node, "IScriptLibManObject");
+                    if (libManExt != null) return node;
+                }
+            }
+            catch { }
+            return null;
+        }
+
         public static LibraryListResult ListLibraries(
             string appName = null,
             bool recursive = false,
             bool includeSystem = true,
-            string filter = null)
+            string filter = null,
+            string scope = "auto")
         {
             return CodesysContext.RunOnPrimaryThread(() =>
             {
@@ -1474,6 +1603,7 @@ namespace CodesysMcp
                     return new LibraryListResult
                     {
                         success = false,
+                        scope = string.IsNullOrWhiteSpace(scope) ? "auto" : scope.Trim().ToLowerInvariant(),
                         recursive = recursive,
                         message = "No active CODESYS project is currently open.",
                         hints = McpFeedbackHelper.TrimHints(new List<string>
@@ -1483,69 +1613,26 @@ namespace CodesysMcp
                     };
                 }
 
-                var appNode = ResolveTargetAppContainer(proj, appName, out string resolvedAppName);
-                if (!string.IsNullOrWhiteSpace(appName) && appNode == null)
+                if (!ResolveLibraryManagerContainer(
+                        proj,
+                        scope,
+                        appName,
+                        out object libManNode,
+                        out object libManExt,
+                        out string resolvedScope,
+                        out string resolvedAppName,
+                        out string err))
                 {
                     return new LibraryListResult
                     {
                         success = false,
-                        recursive = recursive,
-                        message = $"Application '{appName}' not found in the active project.",
-                        hints = McpFeedbackHelper.TrimHints(new List<string>
-                        {
-                            "Call get_project_tree() to inspect available applications."
-                        }).ToList()
-                    };
-                }
-
-                object libManNode = null;
-                object libManExt = null;
-
-                // 1. Try IScriptLibManObjectContainer on application node, then project root
-                foreach (var container in new[] { appNode, (object)CodesysContext.PrimaryProjectExtended, proj })
-                {
-                    if (container == null) continue;
-                    var contExt = FindExtensionByInterfaceName(container, "IScriptLibManObjectContainer");
-                    if (contExt == null) continue;
-                    try
-                    {
-                        bool hasLibMan = Convert.ToBoolean(SafeGetProp(contExt, "has_library_manager"));
-                        if (!hasLibMan) continue;
-                        var getLibMan = contExt.GetType().GetMethod("get_library_manager", BindingFlags.Public | BindingFlags.Instance, null, Type.EmptyTypes, null);
-                        if (getLibMan != null)
-                        {
-                            libManNode = getLibMan.Invoke(contExt, null);
-                            libManExt = FindExtensionByInterfaceName(libManNode, "IScriptLibManObject");
-                            if (libManExt != null) break;
-                        }
-                    }
-                    catch { }
-                }
-
-                // 2. Fallback: walk tree for LibManObject GUID / name / IScriptLibManObject
-                if (libManExt == null)
-                {
-                    object root = appNode ?? (object)CodesysContext.PrimaryProjectExtended ?? proj;
-                    libManNode = FindChildByInterfaceOrTypeGuid(root, "IScriptLibManObject", LibManTypeGuid, "Library Manager", 4);
-                    if (libManNode == null && appNode != null)
-                    {
-                        object projRoot = (object)CodesysContext.PrimaryProjectExtended ?? proj;
-                        libManNode = FindChildByInterfaceOrTypeGuid(projRoot, "IScriptLibManObject", LibManTypeGuid, "Library Manager", 5);
-                    }
-                    libManExt = FindExtensionByInterfaceName(libManNode, "IScriptLibManObject");
-                }
-
-                if (libManExt == null)
-                {
-                    return new LibraryListResult
-                    {
-                        success = false,
+                        scope = resolvedScope ?? scope,
                         applicationName = resolvedAppName,
                         recursive = recursive,
-                        message = "No Library Manager object found in the active project.",
+                        message = err,
                         hints = McpFeedbackHelper.TrimHints(new List<string>
                         {
-                            "Ensure the project contains an application with a Library Manager node."
+                            "Call get_project_tree() to inspect available applications and Library Manager nodes."
                         }).ToList()
                     };
                 }
@@ -1556,12 +1643,13 @@ namespace CodesysMcp
                 return new LibraryListResult
                 {
                     success = true,
+                    scope = resolvedScope,
                     applicationName = resolvedAppName,
                     libraryManagerName = libManName,
                     recursive = recursive,
                     totalCount = filtered.Count,
                     libraries = filtered,
-                    message = $"Found {filtered.Count} library reference(s) in '{libManName}' (recursive={recursive})."
+                    message = $"Found {filtered.Count} library reference(s) in '{libManName}' (scope={resolvedScope}, recursive={recursive})."
                 };
             });
         }

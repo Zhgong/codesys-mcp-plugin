@@ -73,6 +73,7 @@
     <Compile Include="CodesysOnlineHelper.Variables.cs" />
     <Compile Include="CodesysOperations.cs" />
     <Compile Include="CodesysOperations.Compiler.cs" />
+    <Compile Include="CodesysOperations.Library.cs" />
     <Compile Include="CodesysOperations.Mirror.cs" />
     <Compile Include="CodesysOperations.Pou.cs" />
     <Compile Include="CodesysOperations.ProjectConfig.cs" />

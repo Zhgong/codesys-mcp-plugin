@@ -2,6 +2,29 @@
 
 All notable changes to the `codesys-mcp-plugin` (CODESYS Native C# Stdio MCP Server) project will be documented in this file.
 
+## [1.14.0] - 2026-12-25
+
+### Added
+- **Full CODESYS Library Lifecycle MCP Tools (`CodesysOperations.Library.cs`, Tools #66–#73, #51)**:
+  - **`create_library_project`**: Creates a new `.library` project without a `Device` node (`template="empty" | "standard"`), initializes `Project Information` metadata (`company`, `title`, `version`, `default_namespace`, `author`, `description`, `released`), and auto-provisions both `Project Information` and `Library Manager` even on empty templates.
+  - **`set_project_info`**: Updates and validates `Project Information` metadata (2–4 segment `version` normalization and IEC 61131-3 `default_namespace` validation), auto-creating the `Project Information` node when missing.
+  - **`check_all_pool_objects`**: Runs `IScriptProject5.check_all_pool_objects()` to compile/validate all POUs, DUTs, GVLs, and interfaces in the library pool and returns `CompileResult`.
+  - **`save_compiled_library`**: Validates metadata completeness, optionally checks all pool objects (aborting on errors), saves the source `.library`, and exports a `.compiled-library` via `IScriptProject5.save_as_compiled_library()`.
+  - **`install_library`**: Installs a `.library` or `.compiled-library` into a local repository (priority: editable `User` → first editable → `System` fallback); when `file_path` is omitted on an open `.library`, performs check → export `.compiled-library` → install in one step.
+  - **`uninstall_library`**: Uninstalls a managed library from local repositories (`User` → editable → `System`), failing closed on ambiguous matches without `version`/`company`/`repository` disambiguation.
+  - **`add_library` & `remove_library`**: Idempotently add (managed library or placeholder) and remove references on either Application or project-level (`POUs`) `Library Manager` (`scope="auto" | "application" | "project"`), with auto-creation of `Library Manager` on add and online-state guards on `application` scope.
+- **Zero-Restart Hot-Reload `ILibManager` Resolution & Metadata Enrichment**:
+  - Added three-tier `CodesysContext.ResolveLibraryManager()` (`AppDomain` cache → dynamic `ScriptDriverLibManObject.LibManager(IScriptExecutor)` → `APEnvironment.ManagedLibraryMgr` adapter) so repository operations work immediately after `reload_plugin` without restarting CODESYS.
+  - Updated `codesys_mcp_session.py` to inject `librarymanager` into `AppDomain` and allow `.library` files in startup auto-open arguments; enriched `get_project_info` (`isLibrary`, `projectMetadata`) and `list_libraries` (`scope="auto" | "application" | "project"`).
+
+### Fixed
+- **`.library` Compatibility Fixes (`CODESYS 3.5.22.20` Real-DLL Verified)**:
+  - Added `SafeGetActiveApplication(proj)` across `CodesysOperations.cs`, `CodesysOperations.ProjectConfig.cs`, and `CodesysOperations.Visu.Managers.cs` to avoid `ScriptObjects need a non-empty Guid!` exceptions thrown by `ScriptProject.get_active_application()` on `.library` projects.
+  - Added `IsLibraryProject(proj)` (`proj.library || path ends with .library/.compiled-library`), since `IProject.Library` returns `false` on opened `.library` files (including `CODESYS_Template.library`) in CODESYS 3.5.22.20.
+  - Fixed mixed-separator splitting in `FindObjectByName` (e.g. `Core/FB_Foo.Method`), `PrimaryProjectExtended` fallback in `WritePou`/`CreateInterface`, and direct object readback in `CreateMethod`; added clear `compile_project` guidance redirecting `.library` projects to `check_all_pool_objects()`.
+
+Total registered MCP tools: **73** (28 read-only). Automated test suite: **264 C# + 19 Python PASS**.
+
 ## [1.13.3] - 2026-12-25
 
 ### Added

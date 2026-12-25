@@ -20,7 +20,14 @@ namespace CodesysMcp
 
                 var appExt = GetActiveApplicationObject(proj);
                 var app = GetExtension<IScriptApplication>(appExt);
-                if (app == null) throw new InvalidOperationException("No active application found in project.");
+                if (app == null)
+                {
+                    if (IsLibraryProject(proj))
+                    {
+                        throw new InvalidOperationException("No active application found: the open file is a CODESYS .library project. Call check_all_pool_objects() to validate all POUs in the library pool.");
+                    }
+                    throw new InvalidOperationException("No active application found in project.");
+                }
 
                 if (clean)
                 {

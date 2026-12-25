@@ -30,6 +30,55 @@ namespace CodesysMcp
 
     public static partial class CodesysOperations
     {
+        private static PouContentResult ReadPouFromObject(object extObj, string fallbackName, bool includeLiveEditorOverlay)
+        {
+            var obj = GetExtension<IScriptObject>(extObj) ?? extObj as IScriptObject;
+            if (obj == null) throw new InvalidOperationException("Could not resolve IScriptObject for POU: " + fallbackName);
+            var marker = GetExtension<IScriptTextualObjectMarker>(extObj);
+            bool hasDecl = marker != null && marker.has_textual_declaration;
+            bool hasImpl = marker != null && marker.has_textual_implementation;
+            string declText = string.Empty;
+            string implText = string.Empty;
+
+            if (hasDecl)
+            {
+                var declExt = GetExtension<IScriptObjectWithTextualDeclaration>(extObj);
+                var doc = declExt?.textual_declaration;
+                if (doc != null) declText = doc.text ?? string.Empty;
+            }
+
+            if (hasImpl)
+            {
+                var implExt = GetExtension<IScriptObjectWithTextualImplementation>(extObj);
+                var doc = implExt?.textual_implementation;
+                if (doc != null) implText = doc.text ?? string.Empty;
+            }
+
+            if (includeLiveEditorOverlay)
+            {
+                var liveBuffers = CodesysEditorBufferHelper.CollectLiveEditorSnapshots();
+                CodesysEditorBufferHelper.TryApplyLiveSnapshot(
+                    liveBuffers,
+                    obj.guid,
+                    obj.get_name(),
+                    hasDecl,
+                    hasImpl,
+                    ref declText,
+                    ref implText);
+            }
+
+            return new PouContentResult
+            {
+                name = obj.get_name(),
+                guid = obj.guid.ToString(),
+                type = obj.type.ToString(),
+                declaration = declText,
+                implementation = implText,
+                hasDeclaration = hasDecl,
+                hasImplementation = hasImpl
+            };
+        }
+
         public static PouContentResult ReadPou(string name, bool includeLiveEditorOverlay = true)
         {
             return CodesysContext.RunOnPrimaryThread(() =>
@@ -40,51 +89,7 @@ namespace CodesysMcp
                     throw new FileNotFoundException("POU/Object not found: " + name);
                 }
 
-                var obj = GetExtension<IScriptObject>(extObj) ?? extObj as IScriptObject;
-                if (obj == null) throw new InvalidOperationException("Could not resolve IScriptObject for POU: " + name);
-                var marker = GetExtension<IScriptTextualObjectMarker>(extObj);
-                bool hasDecl = marker != null && marker.has_textual_declaration;
-                bool hasImpl = marker != null && marker.has_textual_implementation;
-                string declText = string.Empty;
-                string implText = string.Empty;
-
-                if (hasDecl)
-                {
-                    var declExt = GetExtension<IScriptObjectWithTextualDeclaration>(extObj);
-                    var doc = declExt?.textual_declaration;
-                    if (doc != null) declText = doc.text ?? string.Empty;
-                }
-
-                if (hasImpl)
-                {
-                    var implExt = GetExtension<IScriptObjectWithTextualImplementation>(extObj);
-                    var doc = implExt?.textual_implementation;
-                    if (doc != null) implText = doc.text ?? string.Empty;
-                }
-
-                if (includeLiveEditorOverlay)
-                {
-                    var liveBuffers = CodesysEditorBufferHelper.CollectLiveEditorSnapshots();
-                    CodesysEditorBufferHelper.TryApplyLiveSnapshot(
-                        liveBuffers,
-                        obj.guid,
-                        obj.get_name(),
-                        hasDecl,
-                        hasImpl,
-                        ref declText,
-                        ref implText);
-                }
-
-                return new PouContentResult
-                {
-                    name = obj.get_name(),
-                    guid = obj.guid.ToString(),
-                    type = obj.type.ToString(),
-                    declaration = declText,
-                    implementation = implText,
-                    hasDeclaration = hasDecl,
-                    hasImplementation = hasImpl
-                };
+                return ReadPouFromObject(extObj, name, includeLiveEditorOverlay);
             });
         }
 
@@ -131,7 +136,7 @@ namespace CodesysMcp
                     var projExt = CodesysContext.PrimaryProjectExtended;
                     if (projExt == null) throw new InvalidOperationException("No active project open.");
                     var appExt = GetActiveApplicationObject(projExt.BaseObject);
-                    object targetContainerObj = appExt ?? projExt.BaseObject;
+                    object targetContainerObj = appExt ?? (object)projExt;
                     string leafName = name;
                     bool isPouPoolTarget = false;
                     if (name.Contains("/") || name.Contains("\\") || name.Contains("."))
@@ -773,8 +778,10 @@ namespace CodesysMcp
         {
             return CodesysContext.RunOnPrimaryThread(() =>
             {
+                var projExt = CodesysContext.PrimaryProjectExtended;
+                if (projExt == null) throw new InvalidOperationException("No active project open.");
                 var targetParent = string.IsNullOrEmpty(parentPath)
-                    ? (GetActiveApplicationObject(CodesysContext.PrimaryProject) ?? CodesysContext.PrimaryProject)
+                    ? (GetActiveApplicationObject(projExt.BaseObject) ?? (object)projExt)
                     : EnsureFolderPath(parentPath);
                 var container = targetParent as IScriptIecLanguageObjectContainer
                              ?? GetExtension<IScriptIecLanguageObjectContainer>(targetParent);
@@ -806,7 +813,7 @@ namespace CodesysMcp
                     var implExt = GetExtension<IScriptObjectWithTextualImplementation>(extObj);
                     implExt?.textual_implementation?.replace(implementation);
                 }
-                var createdMethod = ReadPou($"{parentPou}.{name}");
+                var createdMethod = ReadPouFromObject(extObj, $"{parentPou}.{name}", includeLiveEditorOverlay: false);
                 TryMirrorWrittenObject(extObj, createdMethod);
                 return createdMethod;
             });

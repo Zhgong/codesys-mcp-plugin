@@ -120,12 +120,8 @@ namespace CodesysMcp
                 var primProj = CodesysContext.PrimaryProject;
                 if (primProj != null)
                 {
-                    var app = primProj.active_application as IScriptObject;
-                    if (app == null)
-                    {
-                        var appExt = primProj.active_application as IExtendedObject<IScriptObject>;
-                        app = appExt?.BaseObject;
-                    }
+                    var appExt = CodesysOperations.SafeGetActiveApplication(primProj);
+                    var app = appExt?.BaseObject ?? appExt as IScriptObject;
                     if (app != null) appGuid = app.guid;
                 }
             }
@@ -212,7 +208,7 @@ namespace CodesysMcp
                 var primProj = CodesysContext.PrimaryProject;
                 if (primProj == null) return tasks;
 
-                var rootApp = primProj.active_application as IScriptTreeObject;
+                var rootApp = CodesysOperations.SafeGetActiveApplication(primProj) as IScriptTreeObject;
                 if (rootApp == null) return tasks;
 
                 var children = rootApp.get_children(false);
