@@ -2,6 +2,15 @@
 
 All notable changes to the `codesys-mcp-plugin` (CODESYS Native C# Stdio MCP Server) project will be documented in this file.
 
+## [1.13.2] - 2026-12-25
+
+### Fixed
+- **`plc_login` Authentication Fast-Fail & Modal Freeze Prevention (`CodesysOnlineHelper.cs`, `DeviceLogonWatchdog.cs`, #49)**:
+  - Added multilingual (`en` / `zh-CHS` / `de`) authentication failure detection (`IsAuthenticationFailureMessage`, verified against real `OnlineManager.plugin.dll` resources across CODESYS `3.5.20.50` & `3.5.22.20`) so `plc_login` fast-fails and skips session rebuild / UI-native `rawApp.Login(false)` fallback on credential errors, returning structured `[AuthHint]` guidance without leaking password values.
+  - Extended `DeviceLogonWatchdog` modal inspection (`IsInspectableModalDialog`) to cover `#32770`, `Device User Logon`, and exact `"CODESYS"` WinForms dialogs, added safe post-failure modal inspection/dismissal (`InspectAndDismissLoginErrorDialogs`, cancelling `Device User Logon` / multi-button fatal login errors and acknowledging single-button alerts), and added a bounded cancellable 1.5s post-failure background sweep (`StartPostFailureErrorSweep`) to catch asynchronously posted error dialogs while appending `[ModalDialogs]` to the MCP error response.
+
+Total registered MCP tools: **65** (28 read-only). Automated test suite: **254 C# + 19 Python PASS**.
+
 ## [1.13.1] - 2026-12-25
 
 ### Fixed
