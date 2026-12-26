@@ -87,6 +87,21 @@ namespace CodesysMcp
                 return true;
             }
 
+            if (string.Equals(toolName, "configure_softmotion", StringComparison.OrdinalIgnoreCase))
+            {
+                string smAction = (args != null && args.ContainsKey("action") && args["action"] != null)
+                    ? args["action"].ToString().Trim()
+                    : "status";
+                if (string.IsNullOrEmpty(smAction) || string.Equals(smAction, "status", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+                reason = $"Tool 'configure_softmotion' with action='{smAction}' is blocked because CODESYS MCP Server is running in read-only mode (CODESYS_MCP_READONLY=1).";
+                hints.Add("Call configure_softmotion with action='status' to inspect SoftMotion state without modifying the project.");
+                hints.Add("To allow mutating operations, unset CODESYS_MCP_READONLY or set CODESYS_MCP_READONLY=0 in the CODESYS IDE process environment and restart CODESYS.");
+                return false;
+            }
+
             string safeName = string.IsNullOrWhiteSpace(toolName) ? "<unknown>" : toolName;
             reason = $"Tool '{safeName}' is blocked because CODESYS MCP Server is running in read-only mode (CODESYS_MCP_READONLY=1).";
             hints.Add("Only tools annotated with readOnlyHint=true (e.g. get_project_info, get_project_tree, read_pou, search_code, read_variables) are permitted while read-only mode is active.");
@@ -1451,6 +1466,40 @@ namespace CodesysMcp
                     string cwLogin = args.ContainsKey("login_visualization") ? args["login_visualization"]?.ToString() : null;
                     bool cwValidate = !args.ContainsKey("validate_target") || args["validate_target"] == null || Convert.ToBoolean(args["validate_target"]);
                     return CodesysOperations.ConfigureWebVisu(cwName, cwStart, cwHtm, cwLogin, cwValidate);
+
+                case "configure_softmotion":
+                    string smActionArg = args.ContainsKey("action") ? args["action"]?.ToString() : "status";
+                    string smDeviceArg = args.ContainsKey("device_name") ? args["device_name"]?.ToString() : "Device";
+                    return CodesysOperations.ConfigureSoftMotion(smActionArg, smDeviceArg);
+
+                case "add_device":
+                    string adParent = args.ContainsKey("parent") ? args["parent"]?.ToString() : null;
+                    string adName = args.ContainsKey("name") ? args["name"]?.ToString() : null;
+                    if (!args.ContainsKey("type") || args["type"] == null)
+                        throw new ArgumentException("Parameter 'type' is required.");
+                    int adType = Convert.ToInt32(args["type"], System.Globalization.CultureInfo.InvariantCulture);
+                    string adId = args.ContainsKey("id") ? args["id"]?.ToString() : null;
+                    string adVersion = args.ContainsKey("version") ? args["version"]?.ToString() : null;
+                    string adModule = args.ContainsKey("module") ? args["module"]?.ToString() : null;
+                    bool adOverwrite = args.ContainsKey("overwrite") && args["overwrite"] != null && Convert.ToBoolean(args["overwrite"]);
+                    return CodesysOperations.AddDevice(adParent, adName, adType, adId, adVersion, adModule, adOverwrite);
+
+                case "remove_device":
+                    string rmDevName = args.ContainsKey("name") ? args["name"]?.ToString() : null;
+                    bool rmConfirmRoot = args.ContainsKey("confirm_root") && args["confirm_root"] != null && Convert.ToBoolean(args["confirm_root"]);
+                    return CodesysOperations.RemoveDevice(rmDevName, rmConfirmRoot);
+
+                case "get_device_parameters":
+                    string gpDevName = args.ContainsKey("device_name") ? args["device_name"]?.ToString() : null;
+                    string gpFilter = args.ContainsKey("filter") ? args["filter"]?.ToString() : null;
+                    bool gpIncludeSubs = !args.ContainsKey("include_sub_elements") || args["include_sub_elements"] == null || Convert.ToBoolean(args["include_sub_elements"]);
+                    return CodesysOperations.GetDeviceParameters(gpDevName, gpFilter, gpIncludeSubs);
+
+                case "set_device_parameters":
+                    string spDevName = args.ContainsKey("device_name") ? args["device_name"]?.ToString() : null;
+                    if (!args.ContainsKey("parameters") || !(args["parameters"] is Dictionary<string, object> spDict))
+                        throw new ArgumentException("Parameter 'parameters' must be an object mapping parameter path/name/ID to value.");
+                    return CodesysOperations.SetDeviceParameters(spDevName, spDict);
 
                 case "reload_plugin":
                 case "hot_reload_dll":

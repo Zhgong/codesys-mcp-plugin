@@ -58,7 +58,17 @@ namespace CodesysMcp
                 { "build_and_install_library", "install_library()" },
                 { "add_library_reference", "add_library(name=\"...\")" },
                 { "remove_library_reference", "remove_library(name=\"...\")" },
-                { "delete_library", "uninstall_library(name=\"...\")" }
+                { "delete_library", "uninstall_library(name=\"...\")" },
+                { "enable_softmotion", "configure_softmotion(action=\"enable\")" },
+                { "disable_softmotion", "configure_softmotion(action=\"disable\")" },
+                { "softmotion_status", "configure_softmotion(action=\"status\")" },
+                { "add_axis", "add_device(parent=\"SoftMotion General Axis Pool\", name=\"...\", type=1024, id=\"FFFF 0001\")" },
+                { "add_virtual_axis", "add_device(parent=\"SoftMotion General Axis Pool\", name=\"...\", type=1024, id=\"FFFF 0001\")" },
+                { "delete_device", "remove_device(name=\"...\")" },
+                { "remove_axis", "remove_device(name=\"...\")" },
+                { "list_device_parameters", "get_device_parameters(device_name=\"...\")" },
+                { "read_device_parameters", "get_device_parameters(device_name=\"...\")" },
+                { "write_device_parameters", "set_device_parameters(device_name=\"...\", parameters={...})" }
             };
 
         public static string SuggestClosestTool(string unknownTool, IEnumerable<string> registeredTools)

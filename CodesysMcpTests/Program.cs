@@ -136,7 +136,8 @@ namespace CodesysMcpTests
                 typeof(VisuHelperTests),
                 typeof(ReadOnlyModeTests),
                 typeof(ProjectConfigTests),
-                typeof(LibraryLifecycleTests)
+                typeof(LibraryLifecycleTests),
+                typeof(DeviceAndSoftMotionTests)
             };
 
             int passed = 0;

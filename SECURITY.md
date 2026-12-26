@@ -6,8 +6,8 @@ Only the latest minor release receives security updates and fixes.
 
 | Version | Supported |
 | ------- | --------- |
-| 1.14.x (latest 1.x) | :white_check_mark: |
-| < 1.14 | :x: |
+| 1.15.x (latest 1.x) | :white_check_mark: |
+| < 1.15 | :x: |
 
 ## Reporting a Vulnerability
 
