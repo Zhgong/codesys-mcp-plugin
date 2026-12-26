@@ -4,6 +4,7 @@ param(
     [string]$ProjectPath = "",
     [string]$Version = "",
     [string]$Profile = "",
+    [string]$AdditionalFolder = "",
     [switch]$ListVersions = $false,
     [switch]$CreateDesktopShortcut = $false,
     [string]$ShortcutPath = "",
@@ -52,28 +53,82 @@ function Get-FallbackProfileName {
     return "CODESYS V$Ver"
 }
 
+function Get-ProfileCandidatesFromDir {
+    param([string]$ProfilesDir)
+    $candidates = @()
+    if ([string]::IsNullOrWhiteSpace($ProfilesDir)) {
+        return ,$candidates
+    }
+    if (-not (Test-Path -LiteralPath $ProfilesDir -PathType Container)) {
+        return ,$candidates
+    }
+
+    $xmlFiles = @(Get-ChildItem -LiteralPath $ProfilesDir -Filter "*.profile.xml" -File -ErrorAction SilentlyContinue)
+    if ($xmlFiles.Count -gt 0) {
+        foreach ($f in $xmlFiles) {
+            $name = $f.Name.Substring(0, $f.Name.Length - ".profile.xml".Length)
+            if (-not [string]::IsNullOrWhiteSpace($name)) { $candidates += $name }
+        }
+    } else {
+        $profFiles = @(Get-ChildItem -LiteralPath $ProfilesDir -Filter "*.profile" -File -ErrorAction SilentlyContinue)
+        foreach ($f in $profFiles) {
+            $name = $f.Name.Substring(0, $f.Name.Length - ".profile".Length)
+            if (-not [string]::IsNullOrWhiteSpace($name)) { $candidates += $name }
+        }
+    }
+    return ,$candidates
+}
+
+function Resolve-DefaultAdditionalFolder {
+    param([string]$InstallDir)
+    $additionalRoot = Join-Path $InstallDir "CODESYS\AdditionalFolders"
+    if (-not (Test-Path -LiteralPath $additionalRoot -PathType Container)) {
+        return ""
+    }
+
+    $defaultDir = Join-Path $additionalRoot "Default"
+    if (Test-Path -LiteralPath $defaultDir -PathType Container) {
+        $defaultCandidates = @(Get-ProfileCandidatesFromDir -ProfilesDir (Join-Path $defaultDir "Profiles"))
+        if ($defaultCandidates.Count -gt 0) {
+            return [System.IO.Path]::GetFullPath($defaultDir)
+        }
+    }
+
+    $matchingSubDirs = @()
+    $subDirs = @(Get-ChildItem -LiteralPath $additionalRoot -Directory -ErrorAction SilentlyContinue | Sort-Object -Property Name)
+    foreach ($d in $subDirs) {
+        $subCandidates = @(Get-ProfileCandidatesFromDir -ProfilesDir (Join-Path $d.FullName "Profiles"))
+        if ($subCandidates.Count -gt 0) {
+            $matchingSubDirs += [System.IO.Path]::GetFullPath($d.FullName)
+        }
+    }
+
+    if ($matchingSubDirs.Count -eq 1) {
+        return $matchingSubDirs[0]
+    }
+    if ($matchingSubDirs.Count -gt 1) {
+        $baseCandidates = @(Get-ProfileCandidatesFromDir -ProfilesDir (Join-Path $InstallDir "CODESYS\Profiles"))
+        if ($baseCandidates.Count -eq 0) {
+            return $matchingSubDirs[0]
+        }
+    }
+    return ""
+}
+
 function Get-DefaultProfileForInstall {
     param(
         [string]$InstallDir,
-        [string]$Ver
+        [string]$Ver,
+        [string]$AdditionalFolder = ""
     )
-    $profilesDir = Join-Path $InstallDir "CODESYS\Profiles"
     $candidates = @()
 
-    if (Test-Path $profilesDir) {
-        $xmlFiles = @(Get-ChildItem -Path $profilesDir -Filter "*.profile.xml" -File -ErrorAction SilentlyContinue)
-        if ($xmlFiles.Count -gt 0) {
-            foreach ($f in $xmlFiles) {
-                $name = $f.Name.Substring(0, $f.Name.Length - ".profile.xml".Length)
-                if (-not [string]::IsNullOrWhiteSpace($name)) { $candidates += $name }
-            }
-        } else {
-            $profFiles = @(Get-ChildItem -Path $profilesDir -Filter "*.profile" -File -ErrorAction SilentlyContinue)
-            foreach ($f in $profFiles) {
-                $name = $f.Name.Substring(0, $f.Name.Length - ".profile".Length)
-                if (-not [string]::IsNullOrWhiteSpace($name)) { $candidates += $name }
-            }
-        }
+    if (-not [string]::IsNullOrWhiteSpace($AdditionalFolder)) {
+        $candidates = @(Get-ProfileCandidatesFromDir -ProfilesDir (Join-Path $AdditionalFolder "Profiles"))
+    }
+    if ($candidates.Count -eq 0) {
+        $profilesDir = Join-Path $InstallDir "CODESYS\Profiles"
+        $candidates = @(Get-ProfileCandidatesFromDir -ProfilesDir $profilesDir)
     }
 
     if ($candidates.Count -eq 1) {
@@ -198,19 +253,21 @@ function Find-CodesysInstallations {
             }
 
             $arch = if ($exePath -match 'Program Files \(x86\)') { "x86" } else { "x64" }
-            $defaultProfile = Get-DefaultProfileForInstall -InstallDir $installDir -Ver $ver
+            $defaultAdditionalFolder = Resolve-DefaultAdditionalFolder -InstallDir $installDir
+            $defaultProfile = Get-DefaultProfileForInstall -InstallDir $installDir -Ver $ver -AdditionalFolder $defaultAdditionalFolder
             $verified = Test-VerifiedCodesysVersion -Ver $ver
 
             $results += [PSCustomObject]@{
-                Version        = $ver
-                ParsedVersion  = (ConvertTo-SafeVersion -Ver $ver)
-                Verified       = $verified
-                Support        = $(if ($verified) { "Verified" } else { "Untested" })
-                Architecture   = $arch
-                ArchRank       = $(if ($arch -eq "x64") { 1 } else { 0 })
-                Profile        = $defaultProfile
-                InstallDir     = $installDir
-                Executable     = $exePath
+                Version          = $ver
+                ParsedVersion    = (ConvertTo-SafeVersion -Ver $ver)
+                Verified         = $verified
+                Support          = $(if ($verified) { "Verified" } else { "Untested" })
+                Architecture     = $arch
+                ArchRank         = $(if ($arch -eq "x64") { 1 } else { 0 })
+                Profile          = $defaultProfile
+                AdditionalFolder = $defaultAdditionalFolder
+                InstallDir       = $installDir
+                Executable       = $exePath
             }
         }
     }
@@ -287,16 +344,42 @@ if ($null -eq $selected) {
 }
 
 $codesysExe = $selected.Executable
-$effectiveProfile = if (-not [string]::IsNullOrWhiteSpace($Profile)) { $Profile.Trim() } else { $selected.Profile }
+$effectiveAdditionalFolder = $selected.AdditionalFolder
+if (-not [string]::IsNullOrWhiteSpace($AdditionalFolder)) {
+    $rawAdditional = $AdditionalFolder.Trim()
+    $candidateUnderInstall = Join-Path $selected.InstallDir (Join-Path "CODESYS\AdditionalFolders" $rawAdditional)
+    if (Test-Path -LiteralPath $rawAdditional -PathType Container) {
+        $effectiveAdditionalFolder = [System.IO.Path]::GetFullPath($rawAdditional)
+    } elseif (Test-Path -LiteralPath $candidateUnderInstall -PathType Container) {
+        $effectiveAdditionalFolder = [System.IO.Path]::GetFullPath($candidateUnderInstall)
+    } else {
+        Write-Host "[ERROR] AdditionalFolder '$AdditionalFolder' not found." -ForegroundColor Red
+        Write-Host "Checked paths:" -ForegroundColor Yellow
+        Write-Host "  - $rawAdditional" -ForegroundColor Yellow
+        Write-Host "  - $candidateUnderInstall" -ForegroundColor Yellow
+        exit 1
+    }
+}
+
+$effectiveProfile = if (-not [string]::IsNullOrWhiteSpace($Profile)) {
+    $Profile.Trim()
+} elseif (-not [string]::IsNullOrWhiteSpace($AdditionalFolder)) {
+    Get-DefaultProfileForInstall -InstallDir $selected.InstallDir -Ver $selected.Version -AdditionalFolder $effectiveAdditionalFolder
+} else {
+    $selected.Profile
+}
 
 if (-not $selected.Verified) {
     Write-Host "[WARN] CODESYS $($selected.Version) is untested (best-effort). Officially adapted & tested versions: $VerifiedVersionLabel." -ForegroundColor Yellow
 }
 
 $argsList = @(
-    "--profile=`"$effectiveProfile`"",
-    "--runscript=`"$scriptPath`""
+    "--profile=`"$effectiveProfile`""
 )
+if (-not [string]::IsNullOrWhiteSpace($effectiveAdditionalFolder)) {
+    $argsList += "--additionalfolder=`"$effectiveAdditionalFolder`""
+}
+$argsList += "--runscript=`"$scriptPath`""
 
 if ($NoUI) {
     $argsList += "--noUI"
@@ -326,6 +409,9 @@ if ($CreateDesktopShortcut) {
     Write-Host "Created launcher shortcut: $outPath" -ForegroundColor Green
     Write-Host "  Version : $($selected.Version) ($($selected.Support), $($selected.Architecture))"
     Write-Host "  Profile : $effectiveProfile"
+    if (-not [string]::IsNullOrWhiteSpace($effectiveAdditionalFolder)) {
+        Write-Host "  Additional : $effectiveAdditionalFolder"
+    }
     exit 0
 }
 
@@ -335,6 +421,9 @@ Write-Host "==========================================================" -Foregro
 Write-Host "Executable : $codesysExe"
 Write-Host "Version    : $($selected.Version) ($($selected.Support), $($selected.Architecture))"
 Write-Host "Profile    : $effectiveProfile"
+if (-not [string]::IsNullOrWhiteSpace($effectiveAdditionalFolder)) {
+    Write-Host "Additional : $effectiveAdditionalFolder"
+}
 Write-Host "Bootstrap  : $scriptPath"
 Write-Host "Mode       : $(if ($NoUI) { 'Headless (--noUI)' } else { 'Interactive CODESYS IDE (GUI)' })"
 Write-Host "Named Pipe : \\.\pipe\codesys_mcp_pipe"

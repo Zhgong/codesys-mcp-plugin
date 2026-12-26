@@ -2,6 +2,18 @@
 
 All notable changes to the `codesys-mcp-plugin` (CODESYS Native C# Stdio MCP Server) project will be documented in this file.
 
+## [1.14.1] - 2026-12-26
+
+### Added
+- **APInstaller `AdditionalFolders` Profile Discovery & `--additionalfolder` Support (`run_codesys_mcp.ps1`, #52)**:
+  - Added `Get-ProfileCandidatesFromDir` and `Resolve-DefaultAdditionalFolder` to auto-detect `CODESYS\AdditionalFolders\Default\Profiles` (and single or deterministic fallback custom `AdditionalFolders\*` subdirectories) while omitting `--additionalfolder` on classic `CODESYS\Profiles`-only installations.
+  - Updated `Get-DefaultProfileForInstall` to scan `<AdditionalFolder>\Profiles` first, falling back to `CODESYS\Profiles` and version-string inference.
+  - Added explicit `-AdditionalFolder` parameter (accepting a short folder name under `CODESYS\AdditionalFolders\<name>` or a full/relative directory path, failing closed with `exit 1` if missing) with automatic default profile re-resolution when `-Profile` is not specified.
+  - Emits `--additionalfolder="<path>"` consistently across `-DryRun`, `-CreateDesktopShortcut` (BOM-free `.bat`), and `Start-Process`, matching official CODESYS V3.5 SP20/SP22 Start Menu shortcuts.
+  - Added 5 unit tests in `tests/test_run_codesys_mcp.py` (8 -> 13 tests); verified exact `-DryRun` parity on `CODESYS 3.5.20.50` & `3.5.22.20` and a headless `3.5.20.50 --noUI` smoke launch.
+
+Total registered MCP tools: **73** (28 read-only). Automated test suite: **264 C# + 24 Python PASS**.
+
 ## [1.14.0] - 2026-12-25
 
 ### Added
