@@ -1279,5 +1279,217 @@ namespace CodesysMcpTests
                 if (File.Exists(outPng)) { try { File.Delete(outPng); } catch { } }
             }
         }
+
+        [TestMethod]
+        public void TestBuildNativeVisuXml_WithInterfaceAndPouPoolPath()
+        {
+            string ifaceDecl = "VAR_IN_OUT\n    stSummary : ST_UnitTestSummary;\n    xRunReq : BOOL;\nEND_VAR\nVAR_INPUT\n    sTitle : STRING(40) := 'PLC Unit Tests';\nEND_VAR";
+            var controls = new List<VisuControlSpec>
+            {
+                new VisuControlSpec { type = "label", text = "Header", variable = "sTitle", x = 10, y = 10, width = 300, height = 30 }
+            };
+
+            string xml = CodesysOperations.BuildNativeVisuXml("Visu_PlcUnitPanel", 1000, 608, controls, ifaceDecl, "POUs/04_Visu");
+            Assert.Contains("<Single Name=\"TextBlobForSerialisation\" Type=\"string\">", xml);
+            Assert.Contains("stSummary : ST_UnitTestSummary;", xml);
+            Assert.Contains("sTitle : STRING(40) := &apos;PLC Unit Tests&apos;;", xml);
+            Assert.Contains("<Single Type=\"string\">04_Visu</Single>", xml);
+            Assert.IsFalse(xml.Contains("<Single Type=\"string\">Application</Single>"), "POUs pool XML must not hardcode Application path.");
+
+            var parsed = CodesysOperations.ParseVisuExportXml(xml, "Visu_PlcUnitPanel", "lib_frame.export");
+            Assert.IsTrue(parsed.success, parsed.message);
+            Assert.IsNotNull(parsed.interfaceDeclaration);
+            Assert.Contains("xRunReq : BOOL;", parsed.interfaceDeclaration);
+            Assert.Contains("sTitle : STRING(40) := 'PLC Unit Tests';", parsed.interfaceDeclaration);
+
+            string rootPouXml = CodesysOperations.BuildNativeVisuXml("Visu_RootLib", 640, 480, controls, null, "POUs");
+            Assert.Contains("<Array Name=\"Path\" Type=\"string\" />", rootPouXml);
+        }
+
+        [TestMethod]
+        public void TestResolveFrameReferenceParamsForTarget()
+        {
+            var map = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase)
+            {
+                {
+                    "PlcUnit.Visu_PlcUnitPanel",
+                    new Dictionary<string, string> { { "stSummary", "PRG.stSummary" }, { "xRunReq", "PRG.xRun" } }
+                },
+                {
+                    "Visu_LocalPanel",
+                    new Dictionary<string, string> { { "sTitle", "'Local'" } }
+                },
+                {
+                    "Unmatched_Frame",
+                    new Dictionary<string, string> { { "a", "1" } }
+                }
+            };
+
+            var matched = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            var exact = CodesysOperations.ResolveFrameReferenceParamsForTarget("plcunit.visu_plcunitpanel", map, matched);
+            Assert.IsNotNull(exact);
+            Assert.AreEqual("PRG.stSummary", exact["stSummary"]);
+
+            var fallback = CodesysOperations.ResolveFrameReferenceParamsForTarget("MyLib.Visu_LocalPanel", map, matched);
+            Assert.IsNotNull(fallback);
+            Assert.AreEqual("'Local'", fallback["sTitle"]);
+
+            var missing = CodesysOperations.ResolveFrameReferenceParamsForTarget("Other.Unknown", map, matched);
+            Assert.IsNull(missing);
+
+            Assert.IsTrue(matched.Contains("PlcUnit.Visu_PlcUnitPanel"));
+            Assert.IsTrue(matched.Contains("Visu_LocalPanel"));
+            Assert.IsFalse(matched.Contains("Unmatched_Frame"));
+        }
+
+        [TestMethod]
+        public void TestVisuInterfaceAndFrameParamsSchemaRegistration()
+        {
+            var listRes = Call("{\"jsonrpc\":\"2.0\",\"id\":5401,\"method\":\"tools/list\",\"params\":{}}");
+            var tools = ((listRes["result"] as Dictionary<string, object>)["tools"] as ArrayList);
+            bool foundCreateIface = false, foundCreateFrameParams = false;
+            bool foundEditIface = false, foundEditFrameParams = false;
+
+            foreach (Dictionary<string, object> tool in tools)
+            {
+                string name = tool["name"].ToString();
+                string serialized = _json.Serialize(tool);
+                if (name == "create_visualization")
+                {
+                    foundCreateIface = serialized.Contains("interface_declaration");
+                    foundCreateFrameParams = serialized.Contains("frame_reference_parameters");
+                }
+                else if (name == "edit_visualization")
+                {
+                    foundEditIface = serialized.Contains("interface_declaration");
+                    foundEditFrameParams = serialized.Contains("frame_reference_parameters");
+                }
+            }
+
+            Assert.IsTrue(foundCreateIface, "create_visualization schema must expose interface_declaration");
+            Assert.IsTrue(foundCreateFrameParams, "create_visualization schema must expose frame_reference_parameters");
+            Assert.IsTrue(foundEditIface, "edit_visualization schema must expose interface_declaration");
+            Assert.IsTrue(foundEditFrameParams, "edit_visualization schema must expose frame_reference_parameters");
+
+            string prevRo = Environment.GetEnvironmentVariable("CODESYS_MCP_READONLY");
+            try
+            {
+                Environment.SetEnvironmentVariable("CODESYS_MCP_READONLY", "1");
+                var args = new Dictionary<string, object>
+                {
+                    { "visu_name", "Visu_Test" },
+                    { "interface_declaration", "VAR_IN_OUT\n xFlag : BOOL;\nEND_VAR" }
+                };
+                bool allowed = McpServer.IsToolAllowedInReadOnlyMode("edit_visualization", args, out string reason, out _);
+                Assert.IsFalse(allowed, "edit_visualization with interface_declaration must be blocked in read-only mode.");
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable("CODESYS_MCP_READONLY", prevRo);
+            }
+        }
+
+        [TestMethod]
+        public void TestVisuFrameAndInterfaceRealDllContractIfInstalled()
+        {
+            var roots = new[]
+            {
+                new KeyValuePair<string, string>("3.5.20.50", @"C:\Program Files (x86)\CODESYS 3.5.20.50\CODESYS"),
+                new KeyValuePair<string, string>("3.5.22.20", @"C:\Program Files\CODESYS 3.5.22.20\CODESYS")
+            };
+
+            int verified = 0;
+            foreach (var kv in roots)
+            {
+                if (!Directory.Exists(kv.Value)) continue;
+                string sdvRoot = Path.Combine(kv.Value, @"AdditionalFolders\Default\PlugIns\c8982789-29fe-47c1-89f5-74f7c1656027");
+                if (!Directory.Exists(sdvRoot)) continue;
+                string[] sdvHits = Directory.GetFiles(sdvRoot, "ScriptDriverVisualization.plugin.dll", SearchOption.AllDirectories);
+                if (sdvHits.Length == 0) continue;
+                string voPath = Path.Combine(kv.Value, @"Common\VisualObject.dll");
+                if (!File.Exists(voPath)) continue;
+
+                var setup = new AppDomainSetup { ApplicationBase = kv.Value };
+                var ad = AppDomain.CreateDomain("VisuContract_" + kv.Key.Replace(".", "_"), null, setup);
+                try
+                {
+                    var verifier = (VisuFrameContractVerifier)ad.CreateInstanceFromAndUnwrap(
+                        typeof(VisuFrameContractVerifier).Assembly.Location,
+                        typeof(VisuFrameContractVerifier).FullName);
+                    string summary = verifier.VerifyInstallation(kv.Value, sdvHits[0], voPath);
+                    Console.WriteLine($"    (Verified {kv.Key} Visu contract: {summary})");
+                    verified++;
+                }
+                finally
+                {
+                    AppDomain.Unload(ad);
+                }
+            }
+
+            if (verified == 0)
+            {
+                Console.WriteLine("    (Skipped Visu real-DLL contract test: neither CODESYS 3.5.20.50 nor 3.5.22.20 installed)");
+            }
+        }
+    }
+
+    public sealed class VisuFrameContractVerifier : MarshalByRefObject
+    {
+        public string VerifyInstallation(string root, string sdvPath, string voPath)
+        {
+            string sdvDir = Path.GetDirectoryName(sdvPath);
+            AppDomain.CurrentDomain.AssemblyResolve += (s, e) =>
+            {
+                string dllName = new System.Reflection.AssemblyName(e.Name).Name + ".dll";
+                foreach (var dir in new[] { sdvDir, Path.Combine(root, "Common"), Path.Combine(root, "PlugIns") })
+                {
+                    string candidate = Path.Combine(dir, dllName);
+                    if (File.Exists(candidate)) return System.Reflection.Assembly.LoadFrom(candidate);
+                }
+                return null;
+            };
+
+            const System.Reflection.BindingFlags anyInstance =
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+
+            var sdvAsm = System.Reflection.Assembly.LoadFrom(sdvPath);
+            var frIface = sdvAsm.GetType("_3S.CoDeSys.ScriptDriverVisualization.VisualObject.IScriptVisualFrameReference", true);
+            var setParam = frIface.GetMethod("set_parameter", new[] { typeof(string), typeof(string) });
+            if (setParam == null) throw new InvalidOperationException("Missing IScriptVisualFrameReference.set_parameter(string, string).");
+            if (frIface.GetProperty("name") == null) throw new InvalidOperationException("Missing IScriptVisualFrameReference.name.");
+
+            var svoIface = sdvAsm.GetType("_3S.CoDeSys.ScriptDriverVisualization.VisualObject.IScriptVisualObject", true);
+            if (svoIface.GetMethod("create_frame_reference", new[] { typeof(string) }) == null)
+                throw new InvalidOperationException("Missing IScriptVisualObject.create_frame_reference(string).");
+
+            var svoImpl = sdvAsm.GetType("_3S.CoDeSys.ScriptDriverVisualization.VisualObject.ScriptVisualObject", true);
+            if (svoImpl.GetMethod("GetReadable", anyInstance, null, Type.EmptyTypes, null) == null)
+                throw new InvalidOperationException("Missing ScriptVisualObject.GetReadable().");
+            if (svoImpl.GetMethod("GetModifyable", anyInstance, null, Type.EmptyTypes, null) == null)
+                throw new InvalidOperationException("Missing ScriptVisualObject.GetModifyable().");
+
+            var ctrIface = sdvAsm.GetType("_3S.CoDeSys.ScriptDriverVisualization.VisualObject.IScriptVisualObjectContainer", true);
+            if (ctrIface.GetMethod("create_visualobject", new[] { typeof(string) }) == null)
+                throw new InvalidOperationException("Missing IScriptVisualObjectContainer.create_visualobject(string).");
+
+            var voAsm = System.Reflection.Assembly.LoadFrom(voPath);
+            var voIface = voAsm.GetType("_3S.CoDeSys.VisualObject.IVisualObject", true);
+            var ifaceProp = voIface.GetProperty("Interface");
+            if (ifaceProp == null) throw new InvalidOperationException("Missing IVisualObject.Interface.");
+            var textProp = ifaceProp.PropertyType.GetProperty("Text");
+            if (textProp == null || !textProp.CanRead || !textProp.CanWrite)
+                throw new InvalidOperationException("Missing readable/writable ITextDocument.Text.");
+            if (voIface.GetMethod("UpdateLanguageModel", Type.EmptyTypes) == null)
+                throw new InvalidOperationException("Missing IVisualObject.UpdateLanguageModel().");
+
+            var vo9Iface = voAsm.GetType("_3S.CoDeSys.VisualObject.IVisualObject9", true);
+            if (vo9Iface.GetProperty("FrameInterfaceConfiguration") == null)
+                throw new InvalidOperationException("Missing IVisualObject9.FrameInterfaceConfiguration.");
+            if (vo9Iface.GetMethod("CreateFrameInterfaceConfiguration", Type.EmptyTypes) == null)
+                throw new InvalidOperationException("Missing IVisualObject9.CreateFrameInterfaceConfiguration().");
+
+            return $"SDV={sdvAsm.GetName().Version}, VO={voAsm.GetName().Version}";
+        }
     }
 }

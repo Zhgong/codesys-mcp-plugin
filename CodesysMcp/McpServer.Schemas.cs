@@ -1068,7 +1068,7 @@ new
                 new
                 {
                     name = "inspect_visu_bindings",
-                    description = "Inspect PLC variable bindings and static text labels inside a Visualization by exporting it via native XML or reading an existing exported XML file.",
+                    description = "Inspect PLC variable bindings, static text labels, and Frame interfaceDeclaration inside a Visualization by exporting it via native XML or reading an existing exported XML file.",
                     inputSchema = new
                     {
                         type = "object",
@@ -1098,7 +1098,7 @@ new
                 new
                 {
                     name = "create_visualization",
-                    description = "Create a new native CODESYS Visualization screen declaratively using real native HMI controls (Button, Label, TextField, Lamp, Switches, BarDisplay, ProgressBar, Checkbox, Slider, shapes) via ScriptDriverVisualization & VisualElem APIs on CODESYS 3.5.20 and 3.5.22 (with automatic XML fallback).",
+                    description = "Create a new native CODESYS Visualization screen declaratively using real native HMI controls (Button, Label, TextField, Lamp, Switches, BarDisplay, ProgressBar, Checkbox, Slider, Frame, shapes) via ScriptDriverVisualization & VisualElem APIs on CODESYS 3.5.20 and 3.5.22 (with automatic XML fallback). Supports parameterized Frames via interface_declaration and frame_reference_parameters, and .library POUs pool containers (e.g. parent='POUs/04_Visu').",
                     inputSchema = new
                     {
                         type = "object",
@@ -1107,8 +1107,9 @@ new
                             visu_name = new { type = "string", description = "Name of the new Visualization object (e.g. 'VisuCounter')" },
                             width = new { type = "integer", description = "Canvas width in pixels (default: 800)" },
                             height = new { type = "integer", description = "Canvas height in pixels (default: 600)" },
-                            parent = new { type = "string", description = "Optional target container name/path (defaults to active Application)" },
+                            parent = new { type = "string", description = "Optional target container name/path (defaults to active Application, or POUs root in a .library project; e.g. 'POUs/04_Visu')" },
                             overwrite = new { type = "boolean", description = "Overwrite existing Visualization with same name (default: true)" },
+                            interface_declaration = new { type = "string", description = "Optional IEC Visualization Interface declaration (VAR_IN_OUT / VAR_INPUT ... END_VAR) for reusable parameterized Frames" },
                             controls = new
                             {
                                 type = "array",
@@ -1136,6 +1137,7 @@ new
                                         dialog_modal = new { type = "boolean", description = "Open dialog modally for 'open_dialog' (default: true)" },
                                         dialog_centered = new { type = "boolean", description = "Center dialog for 'open_dialog' (default: true)" },
                                         frame_references = new { type = "array", items = new { type = "string" }, description = "Referenced Visualization names for 'frame' controls" },
+                                        frame_reference_parameters = new { type = "object", description = "Optional map of referenced Frame name -> { paramName: iecExpression } bound via IScriptVisualFrameReference.set_parameter (e.g. {\"PlcUnit.Visu_PlcUnitPanel\": {\"stSummary\": \"PRG.stSummary\"}})" },
                                         toggle_color_variable = new { type = "string", description = "IEC BOOL expression bound to 'Color variables.Toggle color' (switches between Normal state and Alarm state colors)" },
                                         fill_color = new { type = "string", description = "Normal fill color ('rgb(r,g,b)', '#RRGGBB', '#AARRGGBB', '16#AARRGGBB', or PLC DWORD variable)" },
                                         frame_color = new { type = "string", description = "Normal frame color ('rgb(r,g,b)', '#RRGGBB', '16#AARRGGBB', or PLC DWORD variable)" },
@@ -1165,6 +1167,7 @@ new
                         properties = new
                         {
                             visu_name = new { type = "string", description = "Name of the existing Visualization object to inspect or edit" },
+                            interface_declaration = new { type = "string", description = "Optional IEC Visualization Interface declaration (VAR_IN_OUT / VAR_INPUT ... END_VAR) to update on this Visualization" },
                             operations = new
                             {
                                 type = "array",
@@ -1196,6 +1199,7 @@ new
                                         dialog_modal = new { type = "boolean", description = "Open dialog modally for 'open_dialog' (default: true)" },
                                         dialog_centered = new { type = "boolean", description = "Center dialog for 'open_dialog' (default: true)" },
                                         frame_references = new { type = "array", items = new { type = "string" }, description = "Referenced Visualization names for 'frame' controls" },
+                                        frame_reference_parameters = new { type = "object", description = "Optional map of referenced Frame name -> { paramName: iecExpression } bound via IScriptVisualFrameReference.set_parameter" },
                                         toggle_color_variable = new { type = "string", description = "IEC BOOL expression bound to 'Color variables.Toggle color'" },
                                         fill_color = new { type = "string", description = "Normal fill color ('rgb(r,g,b)', '#RRGGBB', '16#AARRGGBB', or PLC DWORD)" },
                                         frame_color = new { type = "string", description = "Normal frame color" },

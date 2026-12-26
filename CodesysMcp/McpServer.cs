@@ -57,6 +57,29 @@ namespace CodesysMcp
             return set.Contains(toolName);
         }
 
+        private static Dictionary<string, Dictionary<string, string>> ParseFrameReferenceParameters(object raw)
+        {
+            if (!(raw is Dictionary<string, object> outer) || outer.Count == 0)
+                return null;
+
+            var result = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var kv in outer)
+            {
+                if (string.IsNullOrWhiteSpace(kv.Key)) continue;
+                if (kv.Value is Dictionary<string, object> inner)
+                {
+                    var paramMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var pkv in inner)
+                    {
+                        if (string.IsNullOrWhiteSpace(pkv.Key)) continue;
+                        paramMap[pkv.Key.Trim()] = pkv.Value != null ? pkv.Value.ToString() : string.Empty;
+                    }
+                    result[kv.Key.Trim()] = paramMap;
+                }
+            }
+            return result.Count > 0 ? result : null;
+        }
+
         public static bool IsToolAllowedInReadOnlyMode(
             string toolName,
             Dictionary<string, object> args,
@@ -375,7 +398,7 @@ namespace CodesysMcp
                             "3. Build & Diagnostics: compile_project, get_compiler_messages, get_ide_messages, get_ui_indicator_status, get_diagnostics_summary, export_log_snapshot.\n" +
                             "4. Online PLC & Testing: plc_login (mode=try_online_change|download, ensure_running=true), plc_logout, plc_control, get_online_status, read_variables, write_variable, write_struct, pulse_variable, wait_for_variable, force_variable.\n" +
                             "5. Trace & Waveforms: get_trace_info, add_trace_variable, control_trace, read_trace_data, analyze_trace.\n" +
-                            "6. Visualization (HMI): create_visualization (native controls: button, label, textfield, lamp, switches, bar_display, progress_bar, slider, meter/potentiometer/spin_control/combo_box/radio_button/frame/table/trend, vertex shapes line/polygon/polyline/bezier_curve via points=[[x,y],...], or raw VisuFb* names; auto-routes Colors/Color variables; supports frame_references & change_visu/open_dialog/close_dialog), edit_visualization (call without operations first for read-only id inventory, then add/update/delete; call plc_logout before editing Visu; emits non-blocking preventive warnings/hints for duplicate State variables.Invisible, empty VisuFbGroup, and unconfigured VisuFbWebBrowser), configure_webvisu (read/update WebVisu StartVisu/HtmFileName/LoginVisu; list_visualizations also exposes startVisualization read-only), capture_webvisu_screenshot (optional read-only headless Edge/Chrome CDP screenshot), inspect_visu_bindings.\n" +
+                            "6. Visualization (HMI): create_visualization (native controls: button, label, textfield, lamp, switches, bar_display, progress_bar, slider, meter/potentiometer/spin_control/combo_box/radio_button/frame/table/trend, vertex shapes line/polygon/polyline/bezier_curve via points=[[x,y],...], or raw VisuFb* names; auto-routes Colors/Color variables; supports interface_declaration, frame_references + frame_reference_parameters, .library POUs/ pools & change_visu/open_dialog/close_dialog), edit_visualization (call without operations first for read-only id inventory, then add/update/delete or update interface_declaration; call plc_logout before editing Visu; emits non-blocking preventive warnings/hints for duplicate State variables.Invisible, empty VisuFbGroup, and unconfigured VisuFbWebBrowser), configure_webvisu (read/update WebVisu StartVisu/HtmFileName/LoginVisu; list_visualizations also exposes startVisualization read-only), capture_webvisu_screenshot (optional read-only headless Edge/Chrome CDP screenshot), inspect_visu_bindings.\n" +
                             "7. Mirror, Diff & Hot-Reload: Open projects are auto-mirrored one-way (CODESYS -> .st) into <project_dir>/.cds_mcp/src with git auto-commit on save (call get_project_info for mirrorDir; always edit via MCP tools, not .st files directly). Use get_diff, preview_diff, rollback_pou for safety, and reload_plugin for zero-restart DLL hot-reload."
                     }
                 };
@@ -894,6 +917,9 @@ namespace CodesysMcp
                     int cvHeight = (args.ContainsKey("height") && args["height"] != null) ? Convert.ToInt32(args["height"]) : 600;
                     string cvParent = args.ContainsKey("parent") ? args["parent"]?.ToString() : null;
                     bool cvOverwrite = !args.ContainsKey("overwrite") || Convert.ToBoolean(args["overwrite"]);
+                    string cvInterfaceDecl = (args.ContainsKey("interface_declaration") && args["interface_declaration"] != null)
+                        ? args["interface_declaration"].ToString()
+                        : null;
                     var cvControls = new List<VisuControlSpec>();
                     if (args.ContainsKey("controls") && args["controls"] is System.Collections.IEnumerable cvEnum)
                     {
@@ -983,6 +1009,7 @@ namespace CodesysMcp
                                     dialogModal = (cd.ContainsKey("dialog_modal") && cd["dialog_modal"] != null) ? (bool?)Convert.ToBoolean(cd["dialog_modal"]) : null,
                                     dialogCentered = (cd.ContainsKey("dialog_centered") && cd["dialog_centered"] != null) ? (bool?)Convert.ToBoolean(cd["dialog_centered"]) : null,
                                     frameReferences = ctrlFrameRefs,
+                                    frameReferenceParameters = cd.ContainsKey("frame_reference_parameters") ? ParseFrameReferenceParameters(cd["frame_reference_parameters"]) : null,
                                     points = ctrlPoints,
                                     toggleColorVariable = cd.ContainsKey("toggle_color_variable") && cd["toggle_color_variable"] != null ? cd["toggle_color_variable"].ToString() : string.Empty,
                                     fillColor = cd.ContainsKey("fill_color") && cd["fill_color"] != null ? cd["fill_color"].ToString() : string.Empty,
@@ -999,10 +1026,13 @@ namespace CodesysMcp
                             }
                         }
                     }
-                    return CodesysOperations.CreateVisualization(cvName, cvWidth, cvHeight, cvControls, cvParent, cvOverwrite);
+                    return CodesysOperations.CreateVisualization(cvName, cvWidth, cvHeight, cvControls, cvParent, cvOverwrite, cvInterfaceDecl);
 
                 case "edit_visualization":
                     string edvName = args.ContainsKey("visu_name") ? args["visu_name"]?.ToString() : null;
+                    string edvInterfaceDecl = (args.ContainsKey("interface_declaration") && args["interface_declaration"] != null)
+                        ? args["interface_declaration"].ToString()
+                        : null;
                     var edvOps = new List<VisuElementPatch>();
                     if (args.ContainsKey("operations") && args["operations"] is System.Collections.IEnumerable edvEnum)
                     {
@@ -1096,6 +1126,7 @@ namespace CodesysMcp
                                     dialogModal = (od.ContainsKey("dialog_modal") && od["dialog_modal"] != null) ? (bool?)Convert.ToBoolean(od["dialog_modal"]) : null,
                                     dialogCentered = (od.ContainsKey("dialog_centered") && od["dialog_centered"] != null) ? (bool?)Convert.ToBoolean(od["dialog_centered"]) : null,
                                     frameReferences = opFrameRefs,
+                                    frameReferenceParameters = od.ContainsKey("frame_reference_parameters") ? ParseFrameReferenceParameters(od["frame_reference_parameters"]) : null,
                                     points = opPoints,
                                     toggleColorVariable = (od.ContainsKey("toggle_color_variable") && od["toggle_color_variable"] != null) ? od["toggle_color_variable"].ToString() : null,
                                     fillColor = (od.ContainsKey("fill_color") && od["fill_color"] != null) ? od["fill_color"].ToString() : null,
@@ -1112,7 +1143,7 @@ namespace CodesysMcp
                             }
                         }
                     }
-                    return CodesysOperations.EditVisualization(edvName, edvOps);
+                    return CodesysOperations.EditVisualization(edvName, edvOps, edvInterfaceDecl);
 
                 case "capture_ide_screenshot":
                     string capPath = args.ContainsKey("output_path") ? args["output_path"]?.ToString() : null;

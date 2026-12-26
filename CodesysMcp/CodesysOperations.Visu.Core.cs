@@ -57,6 +57,7 @@ namespace CodesysMcp
         public List<string> uniqueVariables { get; set; } = new List<string>();
         public List<VisuBindingItem> bindings { get; set; } = new List<VisuBindingItem>();
         public List<string> staticTexts { get; set; } = new List<string>();
+        public string interfaceDeclaration { get; set; }
         public string message { get; set; }
     }
 
@@ -91,6 +92,7 @@ namespace CodesysMcp
         public bool? dialogModal { get; set; } = null;
         public bool? dialogCentered { get; set; } = null;
         public List<string> frameReferences { get; set; } = null;
+        public Dictionary<string, Dictionary<string, string>> frameReferenceParameters { get; set; } = null;
         public string toggleColorVariable { get; set; } = string.Empty;
         public string fillColor { get; set; } = string.Empty;
         public string frameColor { get; set; } = string.Empty;
@@ -126,6 +128,7 @@ namespace CodesysMcp
         public string xmlPath { get; set; }
         public List<string> warnings { get; set; } = new List<string>();
         public List<string> hints { get; set; } = new List<string>();
+        public string interfaceDeclaration { get; set; }
         public string message { get; set; }
     }
 
@@ -168,6 +171,7 @@ namespace CodesysMcp
         public bool? dialogModal { get; set; }
         public bool? dialogCentered { get; set; }
         public List<string> frameReferences { get; set; }
+        public Dictionary<string, Dictionary<string, string>> frameReferenceParameters { get; set; }
         public string toggleColorVariable { get; set; }
         public string fillColor { get; set; }
         public string frameColor { get; set; }
@@ -194,6 +198,7 @@ namespace CodesysMcp
         public List<VisuElementInfo> elements { get; set; } = new List<VisuElementInfo>();
         public List<string> warnings { get; set; } = new List<string>();
         public List<string> hints { get; set; } = new List<string>();
+        public string interfaceDeclaration { get; set; }
         public string message { get; set; }
     }
 
@@ -484,6 +489,17 @@ namespace CodesysMcp
                         uniqueVars.Add(varExpr);
                     }
                 }
+            }
+
+            var textDocElem = doc.Descendants()
+                .FirstOrDefault(x => string.Equals((string)x.Attribute("Name"), "TextDocument", StringComparison.OrdinalIgnoreCase));
+            var blobElem = textDocElem?.Elements()
+                .FirstOrDefault(x => string.Equals((string)x.Attribute("Name"), "TextBlobForSerialisation", StringComparison.OrdinalIgnoreCase))
+                ?? doc.Descendants()
+                    .FirstOrDefault(x => string.Equals((string)x.Attribute("Name"), "TextBlobForSerialisation", StringComparison.OrdinalIgnoreCase));
+            if (blobElem != null && !blobElem.HasElements)
+            {
+                result.interfaceDeclaration = blobElem.Value ?? string.Empty;
             }
 
             result.uniqueVariables = uniqueVars.OrderBy(v => v, StringComparer.OrdinalIgnoreCase).ToList();
@@ -818,13 +834,14 @@ namespace CodesysMcp
                 var proj = CodesysContext.PrimaryProject;
                 if (proj == null) throw new InvalidOperationException("No active project open.");
 
+                var activeAppObj = GetActiveApplicationObject(proj);
                 object targetObj = string.IsNullOrWhiteSpace(parentPath)
-                    ? (GetActiveApplicationObject(proj) ?? proj)
+                    ? (activeAppObj ?? (object)CodesysContext.PrimaryProjectExtended ?? proj)
                     : (FindObjectByName(parentPath.Trim()) ?? EnsureFolderPath(parentPath.Trim()));
 
                 var targetObj2 = targetObj as IScriptObject2 ?? GetExtension<IScriptObject2>(targetObj);
                 if (targetObj2 == null)
-                    throw new InvalidOperationException($"Target container '{parentPath ?? "Application"}' does not implement IScriptObject2.import_native.");
+                    throw new InvalidOperationException($"Target container '{parentPath ?? (activeAppObj != null ? "Application" : "POUs")}' does not implement IScriptObject2.import_native.");
 
                 var handler = new McpNativeImportHandler(overwrite);
                 NativeImportResult importRes = targetObj2.import_native(path, null, handler);
@@ -840,7 +857,7 @@ namespace CodesysMcp
                     conflictsResolved = handler.ConflictCount,
                     skippedCount = handler.SkippedCount,
                     xmlPath = path,
-                    targetParent = parentPath ?? "Application",
+                    targetParent = parentPath ?? (activeAppObj != null ? "Application" : "POUs"),
                     message = $"import_native returned '{importRes}' for '{path}' (conflictsResolved={handler.ConflictCount}, skipped={handler.SkippedCount}).{errSuffix}"
                 };
             });
@@ -851,7 +868,13 @@ namespace CodesysMcp
             return System.Security.SecurityElement.Escape(s ?? string.Empty) ?? string.Empty;
         }
 
-        public static string BuildNativeVisuXml(string visuName, int width, int height, IList<VisuControlSpec> controls)
+        public static string BuildNativeVisuXml(
+            string visuName,
+            int width,
+            int height,
+            IList<VisuControlSpec> controls,
+            string interfaceDeclaration = null,
+            string parentPath = null)
         {
             if (string.IsNullOrWhiteSpace(visuName))
                 throw new ArgumentException("Parameter 'visu_name' is required.");
@@ -1128,8 +1151,11 @@ namespace CodesysMcp
             sb.AppendLine($"          <Single Name=\"DialogDut\" Type=\"System.Guid\">{Guid.NewGuid()}</Single>");
             sb.AppendLine("        </Single>");
             sb.AppendLine($"        <Single Name=\"LastUsedIdForIdentifier\" Type=\"int\">{list.Count + 1}</Single>");
+            string normalizedIface = !string.IsNullOrWhiteSpace(interfaceDeclaration)
+                ? interfaceDeclaration.Replace("\r\n", "\n").Replace("\r", "\n").Replace("\n", "\r\n")
+                : "VAR_IN_OUT\r\n\t\r\nEND_VAR";
             sb.AppendLine("        <Single Name=\"TextDocument\" Type=\"{f3878285-8e4f-490b-bb1b-9acbb7eb04db}\" Method=\"IArchivable\">");
-            sb.AppendLine("          <Single Name=\"TextBlobForSerialisation\" Type=\"string\">VAR_IN_OUT\r\n\t\r\nEND_VAR</Single>");
+            sb.AppendLine($"          <Single Name=\"TextBlobForSerialisation\" Type=\"string\">{XmlEsc(normalizedIface)}</Single>");
             sb.AppendLine("          <Null Name=\"LineInfoPersistence\" />");
             sb.AppendLine("        </Single>");
             sb.AppendLine("        <Single Name=\"GvlCreated\" Type=\"bool\">False</Single>");
@@ -1156,11 +1182,31 @@ namespace CodesysMcp
             sb.AppendLine("        <Null Name=\"FrameInterfaceDataModel\" />");
             sb.AppendLine("      </Single>");
             sb.AppendLine($"      <Single Name=\"ParentSVNodeGuid\" Type=\"System.Guid\">{parentAppGuid}</Single>");
-            sb.AppendLine("      <Array Name=\"Path\" Type=\"string\">");
-            sb.AppendLine("        <Single Type=\"string\">Device</Single>");
-            sb.AppendLine("        <Single Type=\"string\">PLC Logic</Single>");
-            sb.AppendLine("        <Single Type=\"string\">Application</Single>");
-            sb.AppendLine("      </Array>");
+            if (!string.IsNullOrWhiteSpace(parentPath) && IsPouPoolRootPath(parentPath, out string pouSub))
+            {
+                if (string.IsNullOrEmpty(pouSub))
+                {
+                    sb.AppendLine("      <Array Name=\"Path\" Type=\"string\" />");
+                }
+                else
+                {
+                    var segs = pouSub.Split(new[] { '/', '\\', '.' }, StringSplitOptions.RemoveEmptyEntries);
+                    sb.AppendLine("      <Array Name=\"Path\" Type=\"string\">");
+                    foreach (var seg in segs)
+                    {
+                        sb.AppendLine($"        <Single Type=\"string\">{XmlEsc(seg)}</Single>");
+                    }
+                    sb.AppendLine("      </Array>");
+                }
+            }
+            else
+            {
+                sb.AppendLine("      <Array Name=\"Path\" Type=\"string\">");
+                sb.AppendLine("        <Single Type=\"string\">Device</Single>");
+                sb.AppendLine("        <Single Type=\"string\">PLC Logic</Single>");
+                sb.AppendLine("        <Single Type=\"string\">Application</Single>");
+                sb.AppendLine("      </Array>");
+            }
             sb.AppendLine("      <Single Name=\"Index\" Type=\"int\">-1</Single>");
             sb.AppendLine("    </Single>");
             sb.AppendLine("  </List2>");
