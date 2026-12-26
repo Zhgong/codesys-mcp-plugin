@@ -42,7 +42,8 @@ namespace CodesysMcp
             "inspect_visu_bindings",
             "capture_webvisu_screenshot",
             "get_task_configuration",
-            "list_libraries"
+            "list_libraries",
+            "get_device_parameters"
         };
 
         private static readonly HashSet<string> DestructiveTools = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -63,6 +64,7 @@ namespace CodesysMcp
             "edit_visualization",
             "uninstall_library",
             "remove_library",
+            "remove_device",
             "reload_plugin"
         };
 
@@ -85,7 +87,10 @@ namespace CodesysMcp
             "setup_plc_logger",
             "setup_device_logger",
             "configure_webvisu",
-            "configure_task"
+            "configure_task",
+            "configure_softmotion",
+            "add_device",
+            "set_device_parameters"
         };
 
         public static ToolAnnotationInfo GetToolAnnotation(string toolName)
@@ -1441,6 +1446,86 @@ new
                             app_name = new { type = "string", description = "Optional application name when targeting an application Library Manager." }
                         },
                         required = new[] { "name" }
+                    }
+                },
+                new
+                {
+                    name = "configure_softmotion",
+                    description = "Inspect, enable, or disable SoftMotion on a PLC device node (supports both SP22 ScriptSoftMotionPLCSettingsProvider and SP20 SoftMotionPLCSettings/CH fallback). Enabling attaches 'SoftMotion General Axis Pool' and SM3_Basic. Refuses enable/disable while logged into a PLC.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            action = new { type = "string", description = "Action to perform: 'status' (default, read-only), 'enable', or 'disable'.", @enum = new[] { "status", "enable", "disable" } },
+                            device_name = new { type = "string", description = "Target root PLC device name (default: 'Device')." }
+                        }
+                    }
+                },
+                new
+                {
+                    name = "add_device",
+                    description = "Add a child device node under a parent device (e.g. parent='SoftMotion General Axis Pool', name='Axis_Pin1', type=1024, id='FFFF 0001'). Auto-resolves the latest installed version when version is omitted or '*'. Idempotent when overwrite=false and matching device already exists. Refuses edits while logged into a PLC.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            parent = new { type = "string", description = "Parent device name or slash-separated path (e.g. 'SoftMotion General Axis Pool' or 'Device/SoftMotion General Axis Pool')." },
+                            name = new { type = "string", description = "Name of the new child device node (e.g. 'Axis_Pin1')." },
+                            type = new { type = "integer", description = "CODESYS device type integer (e.g. 1024 for SoftMotion virtual drive)." },
+                            id = new { type = "string", description = "CODESYS device ID string (e.g. 'FFFF 0001' for SM_Drive_Virtual)." },
+                            version = new { type = "string", description = "Optional device description version (e.g. '4.18.0.0'). Omit or pass '*' to auto-select the latest installed version." },
+                            module = new { type = "string", description = "Optional module identification string." },
+                            overwrite = new { type = "boolean", description = "Replace an existing child device with the same name (default: false)." }
+                        },
+                        required = new[] { "parent", "name", "type", "id" }
+                    }
+                },
+                new
+                {
+                    name = "remove_device",
+                    description = "Remove a child device node from the Device Tree (prefers remove(), falls back to unplug()). Refuses to remove the root PLC device unless confirm_root=true. Refuses edits while logged into a PLC.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            name = new { type = "string", description = "Device node name or slash-separated path to remove." },
+                            confirm_root = new { type = "boolean", description = "Explicitly allow removing the root PLC device (default: false)." }
+                        },
+                        required = new[] { "name" }
+                    }
+                },
+                new
+                {
+                    name = "get_device_parameters",
+                    description = "Read device parameters from a Device Tree node, optionally flattening nested compound IScriptDataElement sub-elements (such as SM_Drive_Virtual's AXIS_REF.iMovementType, AXIS_REF.bSWLimitEnable, AXIS_REF.fSWLimitPositive).",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            device_name = new { type = "string", description = "Device node name or slash-separated path (e.g. 'Device' or 'Axis_Pin1')." },
+                            filter = new { type = "string", description = "Optional case-insensitive substring filter matched against path, name, identifier, visible name, section, or ID." },
+                            include_sub_elements = new { type = "boolean", description = "Include nested sub-elements of compound parameters (default: true)." }
+                        },
+                        required = new[] { "device_name" }
+                    }
+                },
+                new
+                {
+                    name = "set_device_parameters",
+                    description = "Set one or more device or compound sub-element parameter values (keys support qualified path like 'AXIS_REF.fSWLimitPositive', numeric top-level ID, or unique leaf name). Validates all keys before writing and reads back updated values. Refuses edits while logged into a PLC.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            device_name = new { type = "string", description = "Device node name or slash-separated path (e.g. 'Axis_Pin1')." },
+                            parameters = new { type = "object", description = "Non-empty object mapping parameter path/name/ID to desired value (string, number, or boolean)." }
+                        },
+                        required = new[] { "device_name", "parameters" }
                     }
                 },
                 new

@@ -82,7 +82,7 @@ namespace CodesysMcpTests
                         Assert.IsTrue(allowed, $"Read-only tool '{toolName}' should be allowed. Reason: {reason}");
                     }
                 }
-                Assert.AreEqual(28, readOnlyCount, "Expected 28 tools annotated with readOnlyHint=true.");
+                Assert.AreEqual(29, readOnlyCount, "Expected 29 tools annotated with readOnlyHint=true.");
             });
         }
 

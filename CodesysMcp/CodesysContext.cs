@@ -21,6 +21,7 @@ namespace CodesysMcp
         public static ISystem System { get; private set; }
         public static object Online { get; private set; }
         public static ILibManager LibraryManager { get; private set; }
+        public static IScriptDeviceRepository DeviceRepository { get; private set; }
         public static object RawSystem => _rawSystem;
         private static object _rawSystem;
         private static Thread _primaryThread;
@@ -36,6 +37,11 @@ namespace CodesysMcp
             LibraryManager = manager;
         }
 
+        public static void SetDeviceRepositoryForTesting(IScriptDeviceRepository repository)
+        {
+            DeviceRepository = repository;
+        }
+
         public static void Initialize(object projectsObj, object systemObj, object onlineObj = null)
         {
             _rawSystem = systemObj;
@@ -45,6 +51,10 @@ namespace CodesysMcp
             if (LibraryManager == null)
             {
                 LibraryManager = AppDomain.CurrentDomain.GetData("CodesysMcp_LibraryManager") as ILibManager;
+            }
+            if (DeviceRepository == null)
+            {
+                DeviceRepository = AppDomain.CurrentDomain.GetData("CodesysMcp_DeviceRepository") as IScriptDeviceRepository;
             }
             _primaryThread = Thread.CurrentThread;
             _syncContext = SynchronizationContext.Current;
@@ -127,7 +137,64 @@ namespace CodesysMcp
             return null;
         }
 
-        private static object TryExtractScriptExecutor(object rawSystem)
+        public static IScriptDeviceRepository ResolveDeviceRepository()
+        {
+            if (DeviceRepository != null)
+            {
+                return DeviceRepository;
+            }
+
+            try
+            {
+                var fromDomain = AppDomain.CurrentDomain.GetData("CodesysMcp_DeviceRepository") as IScriptDeviceRepository;
+                if (fromDomain != null)
+                {
+                    DeviceRepository = fromDomain;
+                    return DeviceRepository;
+                }
+            }
+            catch { }
+
+            // Dynamic hot-reload resolution (verified on CODESYS 3.5.20.50 4.1.0.0 & 3.5.22.20 4.2.0.0):
+            // ScriptDriverDeviceObject.ScriptDeviceRepository(IScriptExecutor) implements IScriptDeviceRepository.
+            try
+            {
+                Type repoType = null;
+                foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
+                {
+                    string asmName = null;
+                    try { asmName = asm.GetName().Name; } catch { }
+                    if (string.IsNullOrEmpty(asmName)) continue;
+                    if (asmName.IndexOf("ScriptDriverDeviceObject", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        repoType = asm.GetType("_3S.CoDeSys.ScriptDriverDeviceObject.ScriptDeviceRepository", false);
+                        if (repoType != null) break;
+                    }
+                }
+
+                if (repoType != null)
+                {
+                    object executor = TryExtractScriptExecutor(_rawSystem);
+                    var created = Activator.CreateInstance(
+                        repoType,
+                        BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+                        null,
+                        new object[] { executor },
+                        null) as IScriptDeviceRepository;
+                    if (created != null)
+                    {
+                        DeviceRepository = created;
+                        try { AppDomain.CurrentDomain.SetData("CodesysMcp_DeviceRepository", created); } catch { }
+                        return created;
+                    }
+                }
+            }
+            catch { }
+
+            return null;
+        }
+
+        internal static object TryExtractScriptExecutor(object rawSystem)
         {
             if (rawSystem == null) return null;
             try

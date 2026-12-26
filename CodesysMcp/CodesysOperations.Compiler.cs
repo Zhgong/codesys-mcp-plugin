@@ -105,7 +105,8 @@ namespace CodesysMcp
                                 string text = scriptMsg.text ?? string.Empty;
                                 int number = (int)(scriptMsg.number ?? 0);
                                 string prefix = scriptMsg.prefix ?? string.Empty;
-                                string posText = scriptMsg.position_text ?? string.Empty;
+                                string posText = string.Empty;
+                                try { posText = scriptMsg.position_text ?? string.Empty; } catch { }
 
                                 bool isError = severity.IndexOf("Error", StringComparison.OrdinalIgnoreCase) >= 0 ||
                                                severity.IndexOf("Fatal", StringComparison.OrdinalIgnoreCase) >= 0;
@@ -135,13 +136,20 @@ namespace CodesysMcp
                                     continue;
                                 }
 
-                                var targetObj = scriptMsg.@object;
                                 string objName = null;
-                                if (targetObj != null)
+                                try
                                 {
-                                    var extObj = targetObj as IExtendedObject<IScriptObject>;
-                                    if (extObj != null) objName = extObj.BaseObject.get_name();
-                                    else if (targetObj is IScriptObject so) objName = so.get_name();
+                                    var targetObj = scriptMsg.@object;
+                                    if (targetObj != null)
+                                    {
+                                        var extObj = targetObj as IExtendedObject<IScriptObject>;
+                                        if (extObj != null) objName = extObj.BaseObject?.get_name();
+                                        else if (targetObj is IScriptObject so) objName = so.get_name();
+                                    }
+                                }
+                                catch
+                                {
+                                    // Stale/deleted object GUIDs in CODESYS message storage can throw on get_object().
                                 }
 
                                 res.messages.Add(new CompilerMessageResult

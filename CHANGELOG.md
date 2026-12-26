@@ -2,6 +2,22 @@
 
 All notable changes to the `codesys-mcp-plugin` (CODESYS Native C# Stdio MCP Server) project will be documented in this file.
 
+## [1.15.0] - 2026-12-26
+
+### Added
+- **Device Tree & SoftMotion Automation MCP Tools (`CodesysOperations.Device.cs`, Tools #74–#78, #53)**:
+  - **`configure_softmotion`**: Inspects, enables, or disables SoftMotion on a PLC device node (`action="status" | "enable" | "disable"`, `device_name?: "Device"`). Uses `ScriptSoftMotionPLCSettingsProvider` on CODESYS V3.5 SP22+ with automatic fallback to `SoftMotionPLCSettings` + `CH` on V3.5 SP20; filters `int.MaxValue` uncompiled SoftMotion metrics sentinels; allows `action="status"` in read-only mode and enforces offline guards on `enable`/`disable`.
+  - **`add_device`**: Adds a child device under a parent node (e.g. `SoftMotion General Axis Pool` → `SM_Drive_Virtual`, `type=1024, id="FFFF 0001"`). Auto-resolves the latest installed device description version via `CodesysContext.ResolveDeviceRepository()` when `version` is omitted or `"*"`, stays idempotent when `overwrite=false`, and enforces offline guards.
+  - **`remove_device`**: Removes a child device node (prefers `IScriptObject.remove()`, falls back to `IScriptDeviceObject.unplug()` for slot devices), protects the root PLC device unless `confirm_root=true`, and enforces offline guards.
+  - **`get_device_parameters`**: Read-only parameter inspection enumerating **both** `IScriptDeviceObject3.device_parameters` and `IScriptDeviceConnector.host_parameters` (covering `SM_Drive_Virtual`'s `AXIS_REF` parameters on connector 0) plus nested `IScriptCompoundDataElement` sub-elements, with case-insensitive substring filtering.
+  - **`set_device_parameters`**: Fail-fast two-phase parameter updates supporting qualified compound paths, `<SectionPrefix>.<ParamName>` (e.g. `AXIS_REF.fSWLimitPositive` matching `AXIS_REF: Standard`), top-level numeric parameter IDs, and unique leaf names, enforcing `offline_access_rights` with read-back verification and online-state guards.
+  - Added `DeviceAndSoftMotionTests` unit tests and isolated per-install `AppDomain` real-DLL contract verification across `CODESYS 3.5.20.50` (`DeviceObjectDrv=4.1.0.0`, `SoftMotionDrv=4.17.0.0`) and `CODESYS 3.5.22.20` (`DeviceObjectDrv=4.2.0.0`, `SoftMotionDrv=4.20.2.0`).
+
+### Fixed
+- **Stale Message GUID Guard (`CodesysOperations.Compiler.cs`)**: Wrapped `scriptMsg.@object` and `scriptMsg.position_text` reads inside `try/catch` in `CollectCompilerMessages` so stale object GUIDs left in CODESYS message storage across project switches do not abort compiler diagnostic collection.
+
+Total registered MCP tools: **78** (29 read-only). Automated test suite: **269 C# + 24 Python PASS**.
+
 ## [1.14.1] - 2026-12-26
 
 ### Added
