@@ -2,6 +2,18 @@
 
 All notable changes to the `codesys-mcp-plugin` (CODESYS Native C# Stdio MCP Server) project will be documented in this file.
 
+## [1.15.1] - 2026-12-26
+
+### Added
+- **Parameterized Library Visualization Frames & `.library` `POUs` Pool Support (`CodesysOperations.Visu.*.cs`, #54)**:
+  - **`interface_declaration` (`create_visualization`, `edit_visualization`)**: Writes normalized IEC Visualization Interface declarations (`VAR_IN_OUT` / `VAR_INPUT ... END_VAR`) into `IVisualObject.Interface` (`ITextDocument.Text`), ensures `FrameInterfaceConfiguration` exists via `IVisualObject9.CreateFrameInterfaceConfiguration()`, and invokes `UpdateLanguageModel()`.
+  - **`frame_reference_parameters` (`create_visualization`, `edit_visualization`)**: Binds parameters on `VisuFbFrame` controls via `IScriptVisualFrameReference.set_parameter(param, value)` while keeping existing `frame_references: [...]` callers 100% backward-compatible. Supports case-insensitive exact match, library-qualified suffix fallback (e.g., `PlcUnit.Visu_PlcUnitPanel` -> `Visu_PlcUnitPanel`), and warnings on unmatched keys.
+  - **`interfaceDeclaration` Read-Back**: `inspect_visu_bindings`, `create_visualization`, and `edit_visualization` return `interfaceDeclaration` (via `TextBlobForSerialisation` XML extraction or `GetReadable().Interface.Text`).
+  - **`.library` `POUs` Pool Safety**: `TryCreateVisualizationNative` and `ImportVisuXml` fall back to `CodesysContext.PrimaryProjectExtended` when no `Application` node exists; `BuildNativeVisuXml` emits `TextBlobForSerialisation` and `POUs/` pool paths.
+  - Added unit tests and isolated per-install `AppDomain` real-DLL contract verification (`TestVisuFrameAndInterfaceRealDllContractIfInstalled`) covering both `CODESYS 3.5.20.50` (`SDV=4.7.0.0`, `VO=4.7.0.0`) and `CODESYS 3.5.22.20` (`SDV=4.9.1.0`, `VO=4.9.1.0`).
+
+Total registered MCP tools: **78** (29 read-only). Automated test suite: **273 C# + 24 Python PASS**.
+
 ## [1.15.0] - 2026-12-26
 
 ### Added

@@ -593,7 +593,50 @@ namespace CodesysMcp
             return false;
         }
 
-        private static bool TrySetFrameReferences(object visuExt, object elem, IList<string> frameRefs, List<string> warnings, string label)
+        public static Dictionary<string, string> ResolveFrameReferenceParamsForTarget(
+            string refName,
+            IDictionary<string, Dictionary<string, string>> frameRefParams,
+            HashSet<string> matchedKeys = null)
+        {
+            if (string.IsNullOrWhiteSpace(refName) || frameRefParams == null || frameRefParams.Count == 0)
+                return null;
+
+            string trimmed = refName.Trim();
+            foreach (var kv in frameRefParams)
+            {
+                if (string.IsNullOrWhiteSpace(kv.Key)) continue;
+                if (string.Equals(kv.Key.Trim(), trimmed, StringComparison.OrdinalIgnoreCase))
+                {
+                    matchedKeys?.Add(kv.Key);
+                    return kv.Value;
+                }
+            }
+
+            int dotIdx = trimmed.LastIndexOf('.');
+            if (dotIdx >= 0 && dotIdx + 1 < trimmed.Length)
+            {
+                string shortName = trimmed.Substring(dotIdx + 1);
+                foreach (var kv in frameRefParams)
+                {
+                    if (string.IsNullOrWhiteSpace(kv.Key)) continue;
+                    if (string.Equals(kv.Key.Trim(), shortName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        matchedKeys?.Add(kv.Key);
+                        return kv.Value;
+                    }
+                }
+            }
+
+            return null;
+        }
+
+        private static bool TrySetFrameReferences(
+            object visuExt,
+            object elem,
+            IList<string> frameRefs,
+            IDictionary<string, Dictionary<string, string>> frameRefParams,
+            List<string> warnings,
+            string label)
         {
             if (visuExt == null || elem == null || frameRefs == null || frameRefs.Count == 0) return false;
             try
@@ -611,18 +654,56 @@ namespace CodesysMcp
                 var listType = typeof(List<>).MakeGenericType(refIfaceType);
                 var typedList = Activator.CreateInstance(listType);
                 var addMethod = listType.GetMethod("Add");
+                var matchedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
                 int added = 0;
                 foreach (var r in frameRefs)
                 {
                     if (string.IsNullOrWhiteSpace(r)) continue;
-                    var frObj = createRef.Invoke(visuExt, new object[] { r.Trim() });
+                    string trimmedRef = r.Trim();
+                    var frObj = createRef.Invoke(visuExt, new object[] { trimmedRef });
                     if (frObj != null)
                     {
+                        var boundParams = ResolveFrameReferenceParamsForTarget(trimmedRef, frameRefParams, matchedKeys);
+                        if (boundParams != null && boundParams.Count > 0)
+                        {
+                            var setParam = frObj.GetType().GetMethod("set_parameter", new[] { typeof(string), typeof(string) });
+                            if (setParam == null)
+                            {
+                                warnings?.Add($"{label}: IScriptVisualFrameReference.set_parameter(string, string) not found for '{trimmedRef}'.");
+                            }
+                            else
+                            {
+                                foreach (var kv in boundParams)
+                                {
+                                    if (string.IsNullOrWhiteSpace(kv.Key)) continue;
+                                    try
+                                    {
+                                        setParam.Invoke(frObj, new object[] { kv.Key.Trim(), kv.Value ?? string.Empty });
+                                    }
+                                    catch (Exception pex)
+                                    {
+                                        warnings?.Add($"{label}: set_parameter('{kv.Key.Trim()}') on frame '{trimmedRef}' failed: {(pex.InnerException ?? pex).Message}");
+                                    }
+                                }
+                            }
+                        }
                         addMethod.Invoke(typedList, new[] { frObj });
                         added++;
                     }
                 }
+
+                if (frameRefParams != null)
+                {
+                    foreach (var key in frameRefParams.Keys)
+                    {
+                        if (!string.IsNullOrWhiteSpace(key) && !matchedKeys.Contains(key))
+                        {
+                            warnings?.Add($"{label}: frame_reference_parameters key '{key}' did not match any entry in frame_references.");
+                        }
+                    }
+                }
+
                 if (added == 0) return false;
 
                 setRefs.Invoke(elem, new[] { typedList });
@@ -845,7 +926,7 @@ namespace CodesysMcp
 
             if (ctrl.frameReferences != null && ctrl.frameReferences.Count > 0)
             {
-                TrySetFrameReferences(visuExt, elem, ctrl.frameReferences, warnings, label);
+                TrySetFrameReferences(visuExt, elem, ctrl.frameReferences, ctrl.frameReferenceParameters, warnings, label);
             }
 
             string effectiveAction = (ctrl.action ?? string.Empty).Trim().ToLowerInvariant();

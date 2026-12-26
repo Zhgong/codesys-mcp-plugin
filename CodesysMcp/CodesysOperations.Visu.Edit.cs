@@ -297,6 +297,101 @@ namespace CodesysMcp
             }
         }
 
+        public static string NormalizeVisuInterfaceDeclaration(string raw)
+        {
+            if (raw == null) return null;
+            return raw.Replace("\r\n", "\n").Replace("\r", "\n").Replace("\n", "\r\n").TrimEnd();
+        }
+
+        private static string TryReadVisuInterfaceDeclaration(object visuExt)
+        {
+            if (visuExt == null) return null;
+            try
+            {
+                const System.Reflection.BindingFlags anyInstance =
+                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+                var getReadable = visuExt.GetType().GetMethod("GetReadable", anyInstance, null, Type.EmptyTypes, null);
+                var vo = getReadable?.Invoke(visuExt, null);
+                if (vo == null) return null;
+                var ifaceDoc = vo.GetType().GetProperty("Interface", anyInstance)?.GetValue(vo, null);
+                if (ifaceDoc == null) return null;
+                var textProp = ifaceDoc.GetType().GetProperty("Text", anyInstance);
+                return textProp?.GetValue(ifaceDoc, null)?.ToString();
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static bool TryApplyVisuInterfaceDeclaration(object visuExt, string interfaceDeclaration, List<string> warnings)
+        {
+            if (visuExt == null || interfaceDeclaration == null) return false;
+            try
+            {
+                const System.Reflection.BindingFlags anyInstance =
+                    System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+                var getMod = visuExt.GetType().GetMethod("GetModifyable", anyInstance, null, Type.EmptyTypes, null);
+                var modWrapper = getMod?.Invoke(visuExt, null);
+                var modObj = modWrapper?.GetType().GetProperty("Object", anyInstance)?.GetValue(modWrapper, null);
+                if (modObj == null)
+                {
+                    warnings?.Add("interface_declaration: GetModifyable().Object returned null.");
+                    return false;
+                }
+
+                var ifaceDoc = modObj.GetType().GetProperty("Interface", anyInstance)?.GetValue(modObj, null);
+                if (ifaceDoc == null)
+                {
+                    warnings?.Add("interface_declaration: IVisualObject.Interface is null.");
+                    return false;
+                }
+
+                var textProp = ifaceDoc.GetType().GetProperty("Text", anyInstance);
+                if (textProp == null || !textProp.CanWrite)
+                {
+                    warnings?.Add("interface_declaration: ITextDocument.Text setter not available.");
+                    return false;
+                }
+
+                string normalized = NormalizeVisuInterfaceDeclaration(interfaceDeclaration);
+                textProp.SetValue(ifaceDoc, normalized, null);
+
+                // Ensure FrameInterfaceConfiguration exists (IVisualObject9) so consumer VisuFbFrame resolves parameters.
+                try
+                {
+                    var ficProp = modObj.GetType().GetProperty("FrameInterfaceConfiguration", anyInstance);
+                    var ficVal = ficProp?.GetValue(modObj, null);
+                    if (ficVal == null)
+                    {
+                        var createFic = modObj.GetType().GetMethod("CreateFrameInterfaceConfiguration", anyInstance, null, Type.EmptyTypes, null);
+                        createFic?.Invoke(modObj, null);
+                    }
+                }
+                catch (Exception ficEx)
+                {
+                    warnings?.Add($"interface_declaration: CreateFrameInterfaceConfiguration warning: {(ficEx.InnerException ?? ficEx).Message}");
+                }
+
+                try
+                {
+                    var updateLm = modObj.GetType().GetMethod("UpdateLanguageModel", anyInstance, null, Type.EmptyTypes, null);
+                    updateLm?.Invoke(modObj, null);
+                }
+                catch (Exception lmEx)
+                {
+                    warnings?.Add($"interface_declaration: UpdateLanguageModel warning: {(lmEx.InnerException ?? lmEx).Message}");
+                }
+
+                return true;
+            }
+            catch (Exception ex)
+            {
+                warnings?.Add($"interface_declaration: failed to apply declaration: {(ex.InnerException ?? ex).Message}");
+                return false;
+            }
+        }
+
         private static VisuCreateResult TryCreateVisualizationNative(
             string visuName,
             int width,
@@ -304,6 +399,7 @@ namespace CodesysMcp
             List<VisuControlSpec> controls,
             string parentPath,
             bool overwrite,
+            string interfaceDeclaration,
             out string fallbackReason)
         {
             fallbackReason = null;
@@ -328,8 +424,9 @@ namespace CodesysMcp
                     var proj = CodesysContext.PrimaryProject;
                     if (proj == null) throw new InvalidOperationException("No active project open.");
 
+                    var activeAppObj = GetActiveApplicationObject(proj);
                     object targetObj = string.IsNullOrWhiteSpace(parentPath)
-                        ? (GetActiveApplicationObject(proj) ?? proj)
+                        ? (activeAppObj ?? (object)CodesysContext.PrimaryProjectExtended ?? proj)
                         : (FindObjectByName(parentPath.Trim()) ?? EnsureFolderPath(parentPath.Trim()));
 
                     int conflictsResolved = 0;
@@ -433,6 +530,11 @@ namespace CodesysMcp
                     if (beginMod != null) beginMod.Invoke(visuExt, null);
                     try
                     {
+                        if (interfaceDeclaration != null)
+                        {
+                            TryApplyVisuInterfaceDeclaration(visuExt, interfaceDeclaration, warnings);
+                        }
+
                         var elemListProp = visuExt.GetType().GetProperty("visual_element_list");
                         var elemListObj = elemListProp?.GetValue(visuExt, null);
                         if (elemListObj == null)
@@ -529,6 +631,7 @@ namespace CodesysMcp
                         conflictsResolved = conflictsResolved,
                         warnings = warnings,
                         hints = hints,
+                        interfaceDeclaration = TryReadVisuInterfaceDeclaration(visuExt),
                         message = $"Created native Visualization '{visuName}' with {addedCount} control(s)" +
                                   (warnings.Count > 0 ? $" ({warnings.Count} warning(s))." : ".")
                     };
@@ -547,20 +650,21 @@ namespace CodesysMcp
             int height = 600,
             List<VisuControlSpec> controls = null,
             string parentPath = null,
-            bool overwrite = true)
+            bool overwrite = true,
+            string interfaceDeclaration = null)
         {
             if (string.IsNullOrWhiteSpace(visuName))
                 throw new ArgumentException("Parameter 'visu_name' is required.");
 
             string cleanName = visuName.Trim();
             string fallbackReason;
-            var nativeRes = TryCreateVisualizationNative(cleanName, width, height, controls, parentPath, overwrite, out fallbackReason);
+            var nativeRes = TryCreateVisualizationNative(cleanName, width, height, controls, parentPath, overwrite, interfaceDeclaration, out fallbackReason);
             if (nativeRes != null)
             {
                 return nativeRes;
             }
 
-            string xml = BuildNativeVisuXml(cleanName, width, height, controls);
+            string xml = BuildNativeVisuXml(cleanName, width, height, controls, interfaceDeclaration, parentPath);
             string tempDir = Path.Combine(Path.GetTempPath(), "codesys_visu_created");
             if (!Directory.Exists(tempDir)) Directory.CreateDirectory(tempDir);
             string tempPath = Path.Combine(tempDir, $"{cleanName}_{DateTime.UtcNow:yyyyMMdd_HHmmss_fff}.export");
@@ -607,7 +711,10 @@ namespace CodesysMcp
             };
         }
 
-        public static VisuEditResult EditVisualization(string visuName, List<VisuElementPatch> operations = null)
+        public static VisuEditResult EditVisualization(
+            string visuName,
+            List<VisuElementPatch> operations = null,
+            string interfaceDeclaration = null)
         {
             if (string.IsNullOrWhiteSpace(visuName))
                 throw new ArgumentException("Parameter 'visu_name' is required.");
@@ -689,7 +796,7 @@ namespace CodesysMcp
 
                 var beforeList = ReadAllVisuElements(elemListObj);
 
-                if (ops.Count == 0)
+                if (ops.Count == 0 && interfaceDeclaration == null)
                 {
                     var roHints = new List<string>();
                     AnalyzeVisuPreventiveDiagnostics(ReadLiveVisuDiagnosticSnapshots(elemListObj), warnings, roHints);
@@ -702,6 +809,7 @@ namespace CodesysMcp
                         elements = beforeList,
                         warnings = warnings,
                         hints = roHints,
+                        interfaceDeclaration = TryReadVisuInterfaceDeclaration(visuExt),
                         message = $"Read-only inventory of Visualization '{cleanName}': {beforeList.Count} element(s)" +
                                   (warnings.Count > 0 ? $" ({warnings.Count} warning(s))." : ".")
                     };
@@ -798,6 +906,11 @@ namespace CodesysMcp
                 if (beginMod != null) beginMod.Invoke(visuExt, null);
                 try
                 {
+                    if (interfaceDeclaration != null)
+                    {
+                        TryApplyVisuInterfaceDeclaration(visuExt, interfaceDeclaration, warnings);
+                    }
+
                     var addByEnum = elemListObj.GetType().GetMethod("add_element", new[] { visualElemEnumType });
                     var removeById = elemListObj.GetType().GetMethod("remove_id", new[] { typeof(int) });
 
@@ -861,9 +974,12 @@ namespace CodesysMcp
                                 }
                             }
 
-                            if (p.frameReferences != null)
+                            if (p.frameReferences != null || (p.frameReferenceParameters != null && p.frameReferenceParameters.Count > 0))
                             {
-                                TrySetFrameReferences(visuExt, elem, p.frameReferences, warnings, label);
+                                var effectiveRefs = (p.frameReferences != null && p.frameReferences.Count > 0)
+                                    ? p.frameReferences
+                                    : p.frameReferenceParameters.Keys.ToList();
+                                TrySetFrameReferences(visuExt, elem, effectiveRefs, p.frameReferenceParameters, warnings, label);
                             }
 
                             if (p.action != null || p.stCode != null || p.targetVisu != null)
@@ -978,6 +1094,7 @@ namespace CodesysMcp
                                 dialogModal = p.dialogModal,
                                 dialogCentered = p.dialogCentered,
                                 frameReferences = p.frameReferences,
+                                frameReferenceParameters = p.frameReferenceParameters,
                                 toggleColorVariable = p.toggleColorVariable ?? string.Empty,
                                 fillColor = p.fillColor ?? string.Empty,
                                 frameColor = p.frameColor ?? string.Empty,
@@ -1049,6 +1166,7 @@ namespace CodesysMcp
                     elements = afterList,
                     warnings = warnings,
                     hints = editHints,
+                    interfaceDeclaration = TryReadVisuInterfaceDeclaration(visuExt),
                     message = $"Edited Visualization '{cleanName}': +{added} ~{updated} -{deleted} (elements {beforeList.Count} -> {afterList.Count})" +
                               (warnings.Count > 0 ? $" ({warnings.Count} warning(s))." : ".")
                 };
