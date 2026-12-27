@@ -89,6 +89,7 @@ namespace CodesysMcp
             "configure_webvisu",
             "configure_task",
             "configure_softmotion",
+            "manage_softplc",
             "add_device",
             "set_device_parameters"
         };
@@ -1463,6 +1464,22 @@ new
                         {
                             action = new { type = "string", description = "Action to perform: 'status' (default, read-only), 'enable', or 'disable'.", @enum = new[] { "status", "enable", "disable" } },
                             device_name = new { type = "string", description = "Target root PLC device name (default: 'Device')." }
+                        }
+                    }
+                },
+                new
+                {
+                    name = "manage_softplc",
+                    description = "Inspect, start, stop, or restart the local CODESYS Control Win V3 SoftPLC in standard user mode (CODESYSControlService.exe -d, no UAC/admin required) to recover from 2-hour demo timer expiration. Reports Windows Service mode clearly if elevation is required.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            action = new { type = "string", description = "Action to perform: 'status' (default, read-only), 'start', 'stop', or 'restart'.", @enum = new[] { "status", "start", "stop", "restart" } },
+                            version = new { type = "string", description = "Target CODESYS SoftPLC version: 'auto' (default, matches active IDE), '3.5.22', or '3.5.20'." },
+                            exe_path = new { type = "string", description = "Optional explicit path override to CODESYSControlService.exe." },
+                            wait_ready_ms = new { type = "integer", description = "Readiness wait timeout in milliseconds (default: 8000, clamped to 1000..30000)." }
                         }
                     }
                 },

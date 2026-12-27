@@ -2,6 +2,29 @@
 
 All notable changes to the `codesys-mcp-plugin` (CODESYS Native C# Stdio MCP Server) project will be documented in this file.
 
+## [1.16.0] - 2026-12-27
+
+### Added
+- **Local SoftPLC Lifecycle Tool (`SoftPlcManager.cs`, Tool #79, #58)**:
+  - Added `manage_softplc(action="status"|"start"|"stop"|"restart", version="auto"|"3.5.22"|"3.5.20", exe_path=null, wait_ready_ms=8000)` to inspect and restart local user-mode `CODESYS Control Win V3` (`CODESYSControlService.exe -d`, no UAC/admin required) after 2-hour demo expiration.
+  - Allowed `manage_softplc(action="status")` in Read-Only Mode (`start`/`stop`/`restart` remain blocked).
+  - Marshaled online logout onto CODESYS's STA UI thread via `CodesysOnlineHelper.PlcLogout()` before stopping the process to prevent cross-thread WinForms `DragDrop` errors.
+  - Added locale-independent `sc.exe query` state parsing (`STATE`/`状态`/`ZUSTAND`) and `[SoftPlcHint]` in `plc_login` disconnect errors (`No connection to the device`).
+  - Added `CodesysMcpTests/SoftPlcManagerTests.cs` and updated tool count assertions to **79**.
+
+### Fixed
+- **`plc_login` IDE Auth Cache Poisoning (`CodesysOnlineHelper.cs`, `DeviceLogonWatchdog.cs`, #57)**:
+  - Stopped calling `online.set_default_credentials("admin", "")` when credentials come from `Source="Default"` (preserving existing IDE `CurrentProjectSession` credentials).
+  - Added `ClearScriptOnlineCredentials` (`clear_all_credentials()` + dispose/null `_onlineManagerSubscription`) executed in `PlcLogin` `finally` and `ClearSession()` so manual IDE **Online -> Login** is never intercepted after MCP login attempts.
+  - Added `cancelLogonWithoutCredentials` mode in `DeviceLogonWatchdog` and matched `Device User Login` (SP22), `User Login`, `设备用户登录`, and `Gerätebenutzer` dialog titles alongside `Device User Logon`.
+  - Added unit tests and isolated dual-`AppDomain` (`3.5.20.50` / `3.5.22.20`) real-DLL contract verification (`TestScriptOnlineCredentialsContractIfInstalled`).
+
+### Changed
+- **README E2E Compatibility & Reliability Matrix Redesign (`README.md`, `README_zh.md`, #56)**:
+  - Replaced the long multi-release prose wall with a scannable `v1.16.0` Current Baseline summary linking to `CHANGELOG.md`, and reconciled the category matrix from stale `59` tools to all **79** registered MCP tools.
+
+Total registered MCP tools: **79** (29 read-only, plus conditional read-only `status` on `configure_softmotion` and `manage_softplc`). Automated test suite: **284 C# + 24 Python PASS**.
+
 ## [1.15.2] - 2026-12-27
 
 ### Added

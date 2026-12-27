@@ -83,6 +83,10 @@ namespace CodesysMcpTests
             Assert.IsTrue(DeviceLogonWatchdog.IsDeviceLogonTitle("device user logon"));
             Assert.IsTrue(DeviceLogonWatchdog.IsDeviceLogonTitle("Device Logon"));
             Assert.IsTrue(DeviceLogonWatchdog.IsDeviceLogonTitle("User Logon (Device)"));
+            Assert.IsTrue(DeviceLogonWatchdog.IsDeviceLogonTitle("Device User Login"));
+            Assert.IsTrue(DeviceLogonWatchdog.IsDeviceLogonTitle("User Login (Device)"));
+            Assert.IsTrue(DeviceLogonWatchdog.IsDeviceLogonTitle("设备用户登录"));
+            Assert.IsTrue(DeviceLogonWatchdog.IsDeviceLogonTitle("Gerätebenutzeranmeldung"));
             Assert.IsFalse(DeviceLogonWatchdog.IsDeviceLogonTitle("CODESYS MCP Server Diagnostics"));
             Assert.IsFalse(DeviceLogonWatchdog.IsDeviceLogonTitle("MainForm"));
             Assert.IsFalse(DeviceLogonWatchdog.IsDeviceLogonTitle(""));
@@ -213,6 +217,21 @@ namespace CodesysMcpTests
 
             DeviceLogonWatchdog.StartPostFailureErrorSweep(0, 100);
             DeviceLogonWatchdog.CancelPostFailureErrorSweep();
+        }
+
+        [TestMethod]
+        public void TestWatchdogCancelLogonWithoutCredentialsFlag()
+        {
+            using (var watchdog = new DeviceLogonWatchdog(
+                0,
+                "admin",
+                string.Empty,
+                confirmGenericPrompts: false,
+                confirmTextFilter: null,
+                cancelLogonWithoutCredentials: true))
+            {
+                Assert.IsFalse(watchdog.LogonDialogCancelledDueToMissingCredentials);
+            }
         }
     }
 }

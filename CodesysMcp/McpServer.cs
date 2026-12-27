@@ -125,6 +125,21 @@ namespace CodesysMcp
                 return false;
             }
 
+            if (string.Equals(toolName, "manage_softplc", StringComparison.OrdinalIgnoreCase))
+            {
+                string plcAction = (args != null && args.ContainsKey("action") && args["action"] != null)
+                    ? args["action"].ToString().Trim()
+                    : "status";
+                if (string.IsNullOrEmpty(plcAction) || string.Equals(plcAction, "status", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+                reason = $"Tool 'manage_softplc' with action='{plcAction}' is blocked because CODESYS MCP Server is running in read-only mode (CODESYS_MCP_READONLY=1).";
+                hints.Add("Call manage_softplc with action='status' to inspect local SoftPLC state without starting or stopping processes.");
+                hints.Add("To allow mutating operations, unset CODESYS_MCP_READONLY or set CODESYS_MCP_READONLY=0 in the CODESYS IDE process environment and restart CODESYS.");
+                return false;
+            }
+
             string safeName = string.IsNullOrWhiteSpace(toolName) ? "<unknown>" : toolName;
             reason = $"Tool '{safeName}' is blocked because CODESYS MCP Server is running in read-only mode (CODESYS_MCP_READONLY=1).";
             hints.Add("Only tools annotated with readOnlyHint=true (e.g. get_project_info, get_project_tree, read_pou, search_code, read_variables) are permitted while read-only mode is active.");
@@ -1502,6 +1517,15 @@ namespace CodesysMcp
                     string smActionArg = args.ContainsKey("action") ? args["action"]?.ToString() : "status";
                     string smDeviceArg = args.ContainsKey("device_name") ? args["device_name"]?.ToString() : "Device";
                     return CodesysOperations.ConfigureSoftMotion(smActionArg, smDeviceArg);
+
+                case "manage_softplc":
+                    string spAction = args.ContainsKey("action") ? args["action"]?.ToString() : "status";
+                    string spVersion = args.ContainsKey("version") ? args["version"]?.ToString() : "auto";
+                    string spExePath = args.ContainsKey("exe_path") ? args["exe_path"]?.ToString() : null;
+                    int spWaitReady = (args.ContainsKey("wait_ready_ms") && args["wait_ready_ms"] != null)
+                        ? Convert.ToInt32(args["wait_ready_ms"], System.Globalization.CultureInfo.InvariantCulture)
+                        : 8000;
+                    return SoftPlcManager.ManageSoftPlc(spAction, spVersion, spExePath, spWaitReady);
 
                 case "add_device":
                     string adParent = args.ContainsKey("parent") ? args["parent"]?.ToString() : null;
