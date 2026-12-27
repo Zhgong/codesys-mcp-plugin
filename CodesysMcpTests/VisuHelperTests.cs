@@ -1432,6 +1432,83 @@ namespace CodesysMcpTests
                 Console.WriteLine("    (Skipped Visu real-DLL contract test: neither CODESYS 3.5.20.50 nor 3.5.22.20 installed)");
             }
         }
+
+        [TestMethod]
+        public void TestCoerceVisuPropertyValue()
+        {
+            var rInt = CodesysOperations.CoerceVisuPropertyValue("Scale.Main scale", 50, typeof(float));
+            Assert.IsTrue(rInt is float, "int should coerce to float when existingType is float.");
+            Assert.AreEqual(50f, (float)rInt);
+
+            var rLong = CodesysOperations.CoerceVisuPropertyValue("Custom.Gain", 25L, typeof(float));
+            Assert.IsTrue(rLong is float, "long should coerce to float when existingType is float.");
+            Assert.AreEqual(25f, (float)rLong);
+
+            var rDbl = CodesysOperations.CoerceVisuPropertyValue("Custom.Offset", 12.5d, typeof(float));
+            Assert.IsTrue(rDbl is float, "double should coerce to float when existingType is float.");
+            Assert.AreEqual(12.5f, (float)rDbl);
+
+            foreach (var prop in new[] { "Scale.Main scale", "Scale.Subscale", "Scale.Scale start", "Scale.Scale end" })
+            {
+                var fbLong = CodesysOperations.CoerceVisuPropertyValue(prop, 100L, null);
+                Assert.IsTrue(fbLong is float, $"{prop} long should coerce to float when existingType is null.");
+                Assert.AreEqual(100f, (float)fbLong);
+
+                var fbDbl = CodesysOperations.CoerceVisuPropertyValue(prop, 2.5d, null);
+                Assert.IsTrue(fbDbl is float, $"{prop} double should coerce to float when existingType is null.");
+                Assert.AreEqual(2.5f, (float)fbDbl);
+            }
+
+            var rShort = CodesysOperations.CoerceVisuPropertyValue("Text properties.Font size", 14L, typeof(short));
+            Assert.IsTrue(rShort is short, "long should coerce to short when existingType is short.");
+            Assert.AreEqual((short)14, (short)rShort);
+
+            var rExpr = CodesysOperations.CoerceVisuPropertyValue("Scale.Scale end", "PRG.rMax", typeof(float));
+            Assert.IsTrue(rExpr is string, "String expression must remain untouched.");
+            Assert.AreEqual("PRG.rMax", (string)rExpr);
+
+            var rUnknown = CodesysOperations.CoerceVisuPropertyValue("Custom.IntProp", 42L, null);
+            Assert.IsTrue(rUnknown is long, "Non-Scale property with null existingType must remain untouched.");
+            Assert.AreEqual(42L, (long)rUnknown);
+        }
+
+        [TestMethod]
+        public void TestOrderVisuProperties()
+        {
+            var props = new Dictionary<string, object>
+            {
+                { "Texts.Text", "A" },
+                { "Scale.Subscale", 25 },
+                { "Scale.Main scale", 50 },
+                { "Scale.Scale end", 200 },
+                { "Scale.Scale start", 0 }
+            };
+
+            foreach (var curSub in new float?[] { null, 4f })
+            {
+                var ordered = CodesysOperations.OrderVisuProperties(props, curSub);
+                var keys = new List<string>();
+                foreach (var kv in ordered) keys.Add(kv.Key);
+                int idxStart = keys.IndexOf("Scale.Scale start");
+                int idxEnd = keys.IndexOf("Scale.Scale end");
+                int idxMain = keys.IndexOf("Scale.Main scale");
+                int idxSub = keys.IndexOf("Scale.Subscale");
+                int idxText = keys.IndexOf("Texts.Text");
+
+                Assert.IsTrue(idxEnd < idxMain && idxStart < idxMain, "Scale start/end must come before Main scale.");
+                Assert.IsTrue(idxMain < idxSub, "Main scale must come before Subscale when increasing or creating.");
+                Assert.IsTrue(idxSub < idxText, "Scale properties must come before other properties.");
+            }
+
+            var decProps = new Dictionary<string, object>
+            {
+                { "Scale.Main scale", 2 },
+                { "Scale.Subscale", 1 }
+            };
+            var decOrdered = CodesysOperations.OrderVisuProperties(decProps, 4f);
+            Assert.AreEqual("Scale.Subscale", decOrdered[0].Key, "Subscale must come before Main scale when new Main scale < current Subscale.");
+            Assert.AreEqual("Scale.Main scale", decOrdered[1].Key);
+        }
     }
 
     public sealed class VisuFrameContractVerifier : MarshalByRefObject
