@@ -999,13 +999,96 @@ namespace CodesysMcp
 
             if (ctrl.properties != null)
             {
-                foreach (var kv in ctrl.properties)
+                float? currentSubscale = TryReadFloatVisuProperty(elem, "Scale.Subscale");
+                foreach (var kv in OrderVisuProperties(ctrl.properties, currentSubscale))
                 {
                     TrySetVisuProperty(elem, new[] { kv.Key }, kv.Value, warnings, $"{label}.{kv.Key}");
                 }
             }
 
             return elem;
+        }
+
+        private static bool TryConvertToFloat(object value, out float result)
+        {
+            result = 0f;
+            if (value == null || !IsNumericType(value.GetType())) return false;
+            try
+            {
+                result = Convert.ToSingle(value, System.Globalization.CultureInfo.InvariantCulture);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static float? TryReadFloatVisuProperty(object elem, string path)
+        {
+            var val = TryGetVisuPropertyValue(elem, new[] { path });
+            float f;
+            return TryConvertToFloat(val, out f) ? (float?)f : null;
+        }
+
+        public static List<KeyValuePair<string, object>> OrderVisuProperties(
+            IDictionary<string, object> properties,
+            float? currentSubscale = null)
+        {
+            if (properties == null || properties.Count == 0)
+                return new List<KeyValuePair<string, object>>();
+
+            bool hasMain = false;
+            bool hasSub = false;
+            float? newMainVal = null;
+            foreach (var kv in properties)
+            {
+                string key = (kv.Key ?? string.Empty).Trim();
+                if (string.Equals(key, "Scale.Main scale", StringComparison.OrdinalIgnoreCase) ||
+                    key.EndsWith(".Main scale", StringComparison.OrdinalIgnoreCase))
+                {
+                    hasMain = true;
+                    float f;
+                    if (TryConvertToFloat(kv.Value, out f)) newMainVal = f;
+                }
+                else if (string.Equals(key, "Scale.Subscale", StringComparison.OrdinalIgnoreCase) ||
+                         key.EndsWith(".Subscale", StringComparison.OrdinalIgnoreCase))
+                {
+                    hasSub = true;
+                }
+            }
+
+            bool subscaleBeforeMain = hasMain && hasSub && currentSubscale.HasValue &&
+                                      newMainVal.HasValue && newMainVal.Value < currentSubscale.Value;
+
+            return properties
+                .Select((kv, idx) =>
+                {
+                    string key = (kv.Key ?? string.Empty).Trim();
+                    int priority = 50;
+                    if (string.Equals(key, "Scale.Scale start", StringComparison.OrdinalIgnoreCase) ||
+                        key.EndsWith(".Scale start", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(key, "Scale.Scale end", StringComparison.OrdinalIgnoreCase) ||
+                        key.EndsWith(".Scale end", StringComparison.OrdinalIgnoreCase))
+                    {
+                        priority = 10;
+                    }
+                    else if (string.Equals(key, "Scale.Main scale", StringComparison.OrdinalIgnoreCase) ||
+                             key.EndsWith(".Main scale", StringComparison.OrdinalIgnoreCase))
+                    {
+                        priority = subscaleBeforeMain ? 30 : 20;
+                    }
+                    else if (string.Equals(key, "Scale.Subscale", StringComparison.OrdinalIgnoreCase) ||
+                             key.EndsWith(".Subscale", StringComparison.OrdinalIgnoreCase))
+                    {
+                        priority = subscaleBeforeMain ? 20 : 30;
+                    }
+                    return new { kv, priority, idx };
+                })
+                .OrderBy(x => x.priority)
+                .ThenBy(x => x.idx)
+                .Select(x => x.kv)
+                .ToList();
         }
 
         private static bool TryApplyDataArrayConfig(

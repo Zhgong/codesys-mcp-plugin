@@ -2,6 +2,17 @@
 
 All notable changes to the `codesys-mcp-plugin` (CODESYS Native C# Stdio MCP Server) project will be documented in this file.
 
+## [1.15.2] - 2026-12-27
+
+### Added
+- **Visu Numeric CLR Coercion, Safe `Scale.*` Ordering & Native Subfolder Creation (`CodesysOperations.Visu.*.cs`, #55)**:
+  - **Numeric CLR Coercion (`TrySetVisuProperty` / `CoerceVisuPropertyValue`)**: Reads the target property's runtime CLR type via `get_property(path)` before writing numeric values and converts using `CultureInfo.InvariantCulture` (falling back to `System.Single` for `Scale.Main scale`, `Scale.Subscale`, `Scale.Scale start`, and `Scale.Scale end`). String expressions are passed through untouched.
+  - **Safe `Scale.*` Property Ordering (`OrderVisuProperties`)**: Applied in both `AddVisuControlElement` and `EditVisualization(update)` so `Scale.Scale start` / `Scale.Scale end` are written first, followed by `Scale.Main scale` before `Scale.Subscale` (automatically flipping to `Subscale` before `Main scale` when lowering `Main scale` below the current `Subscale`), preventing CODESYS modal validation dialogs and `Specified cast is not valid` language-model errors.
+  - **First-Time Subfolder Native Creation (`TryCreateVisualizationNative`)**: When a target folder does not expose `IScriptVisualObjectContainer`, walks up `IScriptObject.parent` to create the Visualization on the nearest container ancestor (or active `Application`) and moves it into the target folder via `IScriptObject.move`.
+  - Added `TestCoerceVisuPropertyValue` and `TestOrderVisuProperties` unit tests in `CodesysMcpTests/VisuHelperTests.cs`.
+
+Total registered MCP tools: **78** (29 read-only). Automated test suite: **275 C# + 24 Python PASS**.
+
 ## [1.15.1] - 2026-12-26
 
 ### Added

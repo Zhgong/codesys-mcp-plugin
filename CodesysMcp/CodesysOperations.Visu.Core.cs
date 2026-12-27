@@ -1257,18 +1257,97 @@ namespace CodesysMcp
             return null;
         }
 
+        private static readonly HashSet<string> _knownFloatVisuProperties = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Scale.Main scale",
+            "Scale.Subscale",
+            "Scale.Scale start",
+            "Scale.Scale end"
+        };
+
+        private static bool IsNumericType(Type t)
+        {
+            if (t == null) return false;
+            return t == typeof(sbyte) || t == typeof(byte)
+                || t == typeof(short) || t == typeof(ushort)
+                || t == typeof(int) || t == typeof(uint)
+                || t == typeof(long) || t == typeof(ulong)
+                || t == typeof(float) || t == typeof(double)
+                || t == typeof(decimal);
+        }
+
+        private static bool IsKnownFloatVisuProperty(string propertyPath)
+        {
+            if (string.IsNullOrWhiteSpace(propertyPath)) return false;
+            string p = propertyPath.Trim();
+            return _knownFloatVisuProperties.Contains(p)
+                || p.EndsWith(".Main scale", StringComparison.OrdinalIgnoreCase)
+                || p.EndsWith(".Subscale", StringComparison.OrdinalIgnoreCase)
+                || p.EndsWith(".Scale start", StringComparison.OrdinalIgnoreCase)
+                || p.EndsWith(".Scale end", StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static object CoerceVisuPropertyValue(string propertyPath, object value, Type existingType = null)
+        {
+            if (value == null || !IsNumericType(value.GetType()))
+                return value;
+
+            Type targetType = null;
+            if (existingType != null && IsNumericType(existingType))
+                targetType = existingType;
+            else if (IsKnownFloatVisuProperty(propertyPath))
+                targetType = typeof(float);
+
+            if (targetType == null || value.GetType() == targetType)
+                return value;
+
+            try
+            {
+                var inv = System.Globalization.CultureInfo.InvariantCulture;
+                if (targetType == typeof(float)) return Convert.ToSingle(value, inv);
+                if (targetType == typeof(double)) return Convert.ToDouble(value, inv);
+                if (targetType == typeof(int)) return Convert.ToInt32(value, inv);
+                if (targetType == typeof(short)) return Convert.ToInt16(value, inv);
+                if (targetType == typeof(uint)) return Convert.ToUInt32(value, inv);
+                if (targetType == typeof(ushort)) return Convert.ToUInt16(value, inv);
+                if (targetType == typeof(long)) return Convert.ToInt64(value, inv);
+                if (targetType == typeof(ulong)) return Convert.ToUInt64(value, inv);
+                if (targetType == typeof(byte)) return Convert.ToByte(value, inv);
+                if (targetType == typeof(sbyte)) return Convert.ToSByte(value, inv);
+                if (targetType == typeof(decimal)) return Convert.ToDecimal(value, inv);
+                return value;
+            }
+            catch
+            {
+                return value;
+            }
+        }
+
         private static bool TrySetVisuProperty(object elem, string[] candidatePaths, object value, List<string> warnings, string label)
         {
             if (elem == null || candidatePaths == null || candidatePaths.Length == 0) return false;
             var setProp = elem.GetType().GetMethod("set_property", new[] { typeof(string), typeof(object) });
             if (setProp == null) return false;
+            var getProp = elem.GetType().GetMethod("get_property", new[] { typeof(string) });
+            bool isNumeric = value != null && IsNumericType(value.GetType());
 
             string lastErr = null;
             foreach (var path in candidatePaths)
             {
                 try
                 {
-                    setProp.Invoke(elem, new[] { path, value });
+                    Type existingType = null;
+                    if (isNumeric && getProp != null)
+                    {
+                        try
+                        {
+                            var cur = getProp.Invoke(elem, new object[] { path });
+                            if (cur != null) existingType = cur.GetType();
+                        }
+                        catch { }
+                    }
+                    object coercedValue = CoerceVisuPropertyValue(path, value, existingType);
+                    setProp.Invoke(elem, new[] { path, coercedValue });
                     return true;
                 }
                 catch (Exception ex)

@@ -472,21 +472,80 @@ namespace CodesysMcp
                     if (createdObj == null)
                     {
                         var container = GetExtensionByType(targetObj, containerType);
-                        if (container == null)
+                        if (container != null)
                         {
-                            throw new InvalidOperationException($"Target container '{parentPath ?? "Application"}' does not expose IScriptVisualObjectContainer.");
-                        }
+                            var createMethod = container.GetType().GetMethod("create_visualobject", new[] { typeof(string) });
+                            if (createMethod == null)
+                            {
+                                throw new InvalidOperationException("IScriptVisualObjectContainer.create_visualobject(string) not found.");
+                            }
 
-                        var createMethod = container.GetType().GetMethod("create_visualobject", new[] { typeof(string) });
-                        if (createMethod == null)
-                        {
-                            throw new InvalidOperationException("IScriptVisualObjectContainer.create_visualobject(string) not found.");
+                            createdObj = createMethod.Invoke(container, new object[] { visuName });
+                            if (createdObj == null)
+                            {
+                                throw new InvalidOperationException($"create_visualobject('{visuName}') returned null.");
+                            }
                         }
-
-                        createdObj = createMethod.Invoke(container, new object[] { visuName });
-                        if (createdObj == null)
+                        else
                         {
-                            throw new InvalidOperationException($"create_visualobject('{visuName}') returned null.");
+                            // Subfolder under Application: walk up IScriptObject.parent to find an ancestor IScriptVisualObjectContainer,
+                            // create the Visualization there, and move it into the target folder.
+                            object ancestorContainer = null;
+                            object cur = targetObj;
+                            for (int hop = 0; hop < 32 && cur != null; hop++)
+                            {
+                                var curScript = GetExtension<IScriptObject>(cur) ?? cur as IScriptObject;
+                                object parent = curScript?.parent;
+                                if (parent == null) break;
+                                var candidate = GetExtensionByType(parent, containerType);
+                                if (candidate != null)
+                                {
+                                    ancestorContainer = candidate;
+                                    break;
+                                }
+                                cur = parent;
+                            }
+
+                            string pouSubIgnored;
+                            if (ancestorContainer == null &&
+                                (string.IsNullOrWhiteSpace(parentPath) || !IsPouPoolRootPath(parentPath, out pouSubIgnored)) &&
+                                activeAppObj != null)
+                            {
+                                ancestorContainer = GetExtensionByType(activeAppObj, containerType);
+                            }
+
+                            var targetExt = targetObj as IExtendedObject<IScriptObject>;
+                            if (ancestorContainer == null || targetExt == null)
+                            {
+                                throw new InvalidOperationException($"Target container '{parentPath ?? "Application"}' does not expose IScriptVisualObjectContainer.");
+                            }
+
+                            var createMethod = ancestorContainer.GetType().GetMethod("create_visualobject", new[] { typeof(string) });
+                            if (createMethod == null)
+                            {
+                                throw new InvalidOperationException("IScriptVisualObjectContainer.create_visualobject(string) not found.");
+                            }
+
+                            createdObj = createMethod.Invoke(ancestorContainer, new object[] { visuName });
+                            if (createdObj == null)
+                            {
+                                throw new InvalidOperationException($"create_visualobject('{visuName}') returned null.");
+                            }
+
+                            var createdScriptObj = GetExtension<IScriptObject>(createdObj) ?? createdObj as IScriptObject;
+                            if (createdScriptObj == null)
+                            {
+                                throw new InvalidOperationException($"Created visualization '{visuName}' does not expose IScriptObject for moving into '{parentPath}'.");
+                            }
+                            try
+                            {
+                                createdScriptObj.move(targetExt, -1);
+                            }
+                            catch
+                            {
+                                try { createdScriptObj.remove(); } catch { }
+                                throw;
+                            }
                         }
                     }
 
@@ -1063,7 +1122,8 @@ namespace CodesysMcp
                                     tracked = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
                                     appliedPropsById[target.id] = tracked;
                                 }
-                                foreach (var kv in p.properties)
+                                float? currentSubscale = TryReadFloatVisuProperty(elem, "Scale.Subscale");
+                                foreach (var kv in OrderVisuProperties(p.properties, currentSubscale))
                                 {
                                     tracked[kv.Key] = kv.Value;
                                     TrySetVisuProperty(elem, new[] { kv.Key }, kv.Value, warnings, $"{label}.{kv.Key}");
