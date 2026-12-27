@@ -871,5 +871,207 @@ namespace CodesysMcpTests
 
             Console.WriteLine($"    (Verified {verifiedStrings} OnlineManager auth resource string(s) across {checkedAssemblies} assembly/locale DLL(s))");
         }
+
+        private sealed class FakeDisposableSubscription : IDisposable
+        {
+            public bool Disposed { get; private set; }
+            public void Dispose() { Disposed = true; }
+        }
+
+        private sealed class MockScriptOnlineWithSubscription
+        {
+            public bool Cleared { get; private set; }
+            private IDisposable _onlineManagerSubscription;
+
+            public MockScriptOnlineWithSubscription(IDisposable subscription)
+            {
+                _onlineManagerSubscription = subscription;
+            }
+
+            public void clear_all_credentials()
+            {
+                Cleared = true;
+            }
+
+            public IDisposable GetSubscriptionForTest() => _onlineManagerSubscription;
+        }
+
+        [TestMethod]
+        public void TestShouldApplyScriptDefaultCredentials()
+        {
+            Assert.IsTrue(CodesysOnlineHelper.ShouldApplyScriptDefaultCredentials(new DeviceCredentials { Username = "admin", Password = "pw", Source = "Explicit" }));
+            Assert.IsTrue(CodesysOnlineHelper.ShouldApplyScriptDefaultCredentials(new DeviceCredentials { Username = "op", Password = "", Source = "Environment" }));
+            Assert.IsFalse(CodesysOnlineHelper.ShouldApplyScriptDefaultCredentials(new DeviceCredentials { Username = "admin", Password = "", Source = "Default" }));
+            Assert.IsFalse(CodesysOnlineHelper.ShouldApplyScriptDefaultCredentials(new DeviceCredentials { Username = "", Password = "pw", Source = "Explicit" }));
+            Assert.IsFalse(CodesysOnlineHelper.ShouldApplyScriptDefaultCredentials(null));
+        }
+
+        [TestMethod]
+        public void TestClearScriptOnlineCredentials_ClearsCredsAndDisposesSubscription()
+        {
+            Assert.IsFalse(CodesysOnlineHelper.ClearScriptOnlineCredentials(null));
+
+            var sub = new FakeDisposableSubscription();
+            var mock = new MockScriptOnlineWithSubscription(sub);
+
+            bool cleaned = CodesysOnlineHelper.ClearScriptOnlineCredentials(mock);
+
+            Assert.IsTrue(cleaned);
+            Assert.IsTrue(mock.Cleared, "clear_all_credentials() should have been invoked.");
+            Assert.IsTrue(sub.Disposed, "_onlineManagerSubscription should have been disposed.");
+            Assert.IsNull(mock.GetSubscriptionForTest(), "_onlineManagerSubscription field should be set to null.");
+        }
+
+        private sealed class ScriptOnlineCredContractVerifier : MarshalByRefObject
+        {
+            public string Verify(string root)
+            {
+                string[] skipLocaleTokens =
+                {
+                    "\\de\\", "\\en\\", "\\es\\", "\\fr\\", "\\it\\", "\\ja\\", "\\pt-BR\\", "\\ru\\", "\\tr\\", "\\zh-CHS\\"
+                };
+
+                string sdoPath = Directory.GetFiles(root, "ScriptDriverOnline.plugin.dll", SearchOption.AllDirectories).FirstOrDefault();
+                if (sdoPath == null || !File.Exists(sdoPath))
+                    return "SKIP";
+
+                string[] searchDirs =
+                {
+                    Path.Combine(root, "Common"),
+                    Path.Combine(root, "LacBinaries"),
+                    Path.Combine(root, "PlugIns"),
+                    Path.Combine(root, "AdditionalFolders")
+                };
+
+                var candidatesByName = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+                foreach (var dir in searchDirs)
+                {
+                    if (!Directory.Exists(dir)) continue;
+                    foreach (var dll in Directory.GetFiles(dir, "*.dll", SearchOption.AllDirectories))
+                    {
+                        if (skipLocaleTokens.Any(tok => dll.IndexOf(tok, StringComparison.OrdinalIgnoreCase) >= 0)) continue;
+                        string key = Path.GetFileNameWithoutExtension(dll);
+                        if (!candidatesByName.TryGetValue(key, out var list))
+                        {
+                            list = new List<string>();
+                            candidatesByName[key] = list;
+                        }
+                        list.Add(dll);
+                    }
+                }
+
+                var resolvedCache = new Dictionary<string, Assembly>(StringComparer.OrdinalIgnoreCase);
+                var resolving = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                ResolveEventHandler resolver = (s, e) =>
+                {
+                    try
+                    {
+                        if (resolvedCache.TryGetValue(e.Name, out var cached)) return cached;
+                        var reqName = new AssemblyName(e.Name);
+                        if (reqName.Name.EndsWith(".resources", StringComparison.OrdinalIgnoreCase)) return null;
+                        if (resolving.Contains(reqName.Name)) return null;
+                        resolving.Add(reqName.Name);
+                        try
+                        {
+                            if (!candidatesByName.TryGetValue(reqName.Name, out var list) &&
+                                !candidatesByName.TryGetValue(reqName.Name + ".plugin", out list))
+                            {
+                                return null;
+                            }
+
+                            string best = null;
+                            if (reqName.Version != null)
+                            {
+                                best = list.FirstOrDefault(p =>
+                                {
+                                    try { return AssemblyName.GetAssemblyName(p).Version == reqName.Version; }
+                                    catch { return false; }
+                                });
+                            }
+                            best = best ?? list.FirstOrDefault();
+                            if (best != null)
+                            {
+                                var loaded = Assembly.LoadFrom(best);
+                                resolvedCache[e.Name] = loaded;
+                                return loaded;
+                            }
+                        }
+                        finally
+                        {
+                            resolving.Remove(reqName.Name);
+                        }
+                    }
+                    catch { }
+                    return null;
+                };
+
+                AppDomain.CurrentDomain.AssemblyResolve += resolver;
+                try
+                {
+                    var sdoAsm = Assembly.LoadFrom(sdoPath);
+                    var scriptOnlineType = sdoAsm.GetType("_3S.CoDeSys.ScriptDriverOnline.ScriptOnline", true);
+                    var flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+
+                    var setDef = scriptOnlineType.GetMethod("set_default_credentials", flags, null, new[] { typeof(string), typeof(string) }, null);
+                    var clearAll = scriptOnlineType.GetMethod("clear_all_credentials", flags, null, Type.EmptyTypes, null);
+                    var subField = scriptOnlineType.GetField("_onlineManagerSubscription", flags);
+                    var defField = scriptOnlineType.GetField("_defaultCredentials", flags);
+                    var specField = scriptOnlineType.GetField("_specificCredentials", flags);
+
+                    if (setDef == null) return $"FAIL: set_default_credentials(string, string) missing in {root}";
+                    if (clearAll == null) return $"FAIL: clear_all_credentials() missing in {root}";
+                    if (subField == null) return $"FAIL: _onlineManagerSubscription missing in {root}";
+                    if (defField == null) return $"FAIL: _defaultCredentials missing in {root}";
+                    if (specField == null) return $"FAIL: _specificCredentials missing in {root}";
+                    if (!typeof(IDisposable).IsAssignableFrom(subField.FieldType))
+                        return $"FAIL: _onlineManagerSubscription is not IDisposable ({subField.FieldType.FullName}) in {root}";
+
+                    return "OK";
+                }
+                finally
+                {
+                    AppDomain.CurrentDomain.AssemblyResolve -= resolver;
+                }
+            }
+        }
+
+        [TestMethod]
+        [STAThread]
+        public void TestScriptOnlineCredentialsContractIfInstalled()
+        {
+            string[] candidateRoots =
+            {
+                @"C:\Program Files (x86)\CODESYS 3.5.20.50\CODESYS",
+                @"C:\Program Files\CODESYS 3.5.22.20\CODESYS"
+            };
+
+            int checkedCount = 0;
+            foreach (var root in candidateRoots)
+            {
+                if (!Directory.Exists(root)) continue;
+
+                var setup = new AppDomainSetup
+                {
+                    ApplicationBase = AppDomain.CurrentDomain.BaseDirectory
+                };
+                var domain = AppDomain.CreateDomain("ScriptOnlineCredContract_" + checkedCount, null, setup);
+                try
+                {
+                    var verifier = (ScriptOnlineCredContractVerifier)domain.CreateInstanceAndUnwrap(
+                        typeof(ScriptOnlineCredContractVerifier).Assembly.FullName,
+                        typeof(ScriptOnlineCredContractVerifier).FullName);
+                    string res = verifier.Verify(root);
+                    if (res == "SKIP") continue;
+                    Assert.AreEqual("OK", res, res);
+                    checkedCount++;
+                }
+                finally
+                {
+                    AppDomain.Unload(domain);
+                }
+            }
+
+            Console.WriteLine($"    (Verified ScriptOnline credential contract across {checkedCount} installed CODESYS version(s))");
+        }
     }
 }

@@ -14,11 +14,14 @@ namespace CodesysMcp
         private readonly string _password;
         private readonly bool _confirmGenericPrompts;
         private readonly Func<string, bool> _confirmTextFilter;
+        private readonly bool _cancelLogonWithoutCredentials;
         private readonly Thread _watchThread;
         private volatile bool _stopRequested;
         private bool _dialogHandled;
+        private volatile bool _logonDialogCancelledDueToMissingCredentials;
 
         public bool DialogHandled => _dialogHandled;
+        public bool LogonDialogCancelledDueToMissingCredentials => _logonDialogCancelledDueToMissingCredentials;
 
         private delegate bool EnumThreadWndProc(IntPtr hWnd, IntPtr lParam);
 
@@ -61,13 +64,20 @@ namespace CodesysMcp
         private const int IDNO = 7;
         private static int _postFailureSweepGeneration = 0;
 
-        public DeviceLogonWatchdog(int targetThreadId, string username, string password, bool confirmGenericPrompts = false, Func<string, bool> confirmTextFilter = null)
+        public DeviceLogonWatchdog(
+            int targetThreadId,
+            string username,
+            string password,
+            bool confirmGenericPrompts = false,
+            Func<string, bool> confirmTextFilter = null,
+            bool cancelLogonWithoutCredentials = false)
         {
             _targetThreadId = targetThreadId;
             _username = username ?? "admin";
             _password = password ?? string.Empty;
             _confirmGenericPrompts = confirmGenericPrompts;
             _confirmTextFilter = confirmTextFilter;
+            _cancelLogonWithoutCredentials = cancelLogonWithoutCredentials;
 
             _watchThread = new Thread(WatchLoop)
             {
@@ -81,8 +91,14 @@ namespace CodesysMcp
         {
             if (string.IsNullOrEmpty(title)) return false;
             return title.IndexOf("Device User Logon", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   title.IndexOf("Device User Login", StringComparison.OrdinalIgnoreCase) >= 0 ||
                    title.IndexOf("User Logon", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                   (title.IndexOf("Logon", StringComparison.OrdinalIgnoreCase) >= 0 && title.IndexOf("Device", StringComparison.OrdinalIgnoreCase) >= 0);
+                   title.IndexOf("User Login", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   ((title.IndexOf("Logon", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     title.IndexOf("Login", StringComparison.OrdinalIgnoreCase) >= 0) &&
+                    title.IndexOf("Device", StringComparison.OrdinalIgnoreCase) >= 0) ||
+                   title.IndexOf("设备用户登录", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   title.IndexOf("Gerätebenutzer", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         public static bool IsConfirmPromptDialog(string className, string title)
@@ -570,6 +586,48 @@ namespace CodesysMcp
 
             try
             {
+                if (_cancelLogonWithoutCredentials)
+                {
+                    _logonDialogCancelledDueToMissingCredentials = true;
+                    CodesysContext.WriteToSessionLog(
+                        $"[WATCHDOG] Detected modal dialog '{title}' while no explicit/env credentials were provided; dismissing via Cancel to avoid poisoning credentials or blocking UI.");
+
+                    IntPtr hDismiss = FindWindowEx(hWnd, IntPtr.Zero, "Button", "Cancel");
+                    if (hDismiss == IntPtr.Zero)
+                    {
+                        hDismiss = FindWindowEx(hWnd, IntPtr.Zero, "Button", "取消");
+                    }
+                    if (hDismiss == IntPtr.Zero)
+                    {
+                        EnumChildWindows(hWnd, (ch, lParam) =>
+                        {
+                            var sbClass = new StringBuilder(64);
+                            GetClassName(ch, sbClass, 64);
+                            if (sbClass.ToString().IndexOf("BUTTON", StringComparison.OrdinalIgnoreCase) >= 0)
+                            {
+                                var sbText = new StringBuilder(256);
+                                GetWindowText(ch, sbText, 256);
+                                if (IsDismissButtonCaption(sbText.ToString()))
+                                {
+                                    hDismiss = ch;
+                                    return false;
+                                }
+                            }
+                            return true;
+                        }, IntPtr.Zero);
+                    }
+
+                    if (hDismiss != IntPtr.Zero)
+                    {
+                        PostMessage(hDismiss, BM_CLICK, IntPtr.Zero, IntPtr.Zero);
+                    }
+                    else
+                    {
+                        PostMessage(hWnd, WM_COMMAND, new IntPtr(IDCANCEL), IntPtr.Zero);
+                    }
+                    return;
+                }
+
                 IntPtr hUser = FindWindowEx(hWnd, IntPtr.Zero, "Edit", null);
                 IntPtr hPass = hUser != IntPtr.Zero ? FindWindowEx(hWnd, hUser, "Edit", null) : IntPtr.Zero;
 

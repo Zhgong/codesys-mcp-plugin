@@ -208,6 +208,7 @@ namespace CodesysMcp
                 _cachedOnlineApp = null;
                 ResetOnlineMethodCache();
                 ClearDutMembersCache();
+                try { ClearScriptOnlineCredentials(CodesysContext.Online); } catch { }
             }
         }
 
@@ -531,6 +532,64 @@ namespace CodesysMcp
             };
         }
 
+        public static bool ShouldApplyScriptDefaultCredentials(DeviceCredentials creds)
+        {
+            return creds != null
+                   && !string.IsNullOrEmpty(creds.Username)
+                   && !string.Equals(creds.Source, "Default", StringComparison.OrdinalIgnoreCase);
+        }
+
+        public static bool ClearScriptOnlineCredentials(object onlineObj)
+        {
+            if (onlineObj == null) return false;
+            bool cleaned = false;
+            var type = onlineObj.GetType();
+
+            try
+            {
+                var clearMethod = type.GetMethod(
+                    "clear_all_credentials",
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance,
+                    null,
+                    Type.EmptyTypes,
+                    null);
+                if (clearMethod != null)
+                {
+                    clearMethod.Invoke(onlineObj, null);
+                    cleaned = true;
+                }
+            }
+            catch { }
+
+            try
+            {
+                var subField = type.GetField(
+                    "_onlineManagerSubscription",
+                    BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+                if (subField != null)
+                {
+                    var sub = subField.GetValue(onlineObj);
+                    if (sub != null)
+                    {
+                        try
+                        {
+                            (sub as IDisposable)?.Dispose();
+                        }
+                        catch { }
+                        try
+                        {
+                            subField.SetValue(onlineObj, null);
+                        }
+                        catch { }
+                        cleaned = true;
+                    }
+                }
+            }
+            catch { }
+
+            return cleaned;
+        }
+
         /// <summary>
         /// Optionally recovers an online application from Exception state (via Download) and starts it if stopped.
         /// Extracted as a testable helper for PlcLogin self-healing.
@@ -591,6 +650,8 @@ namespace CodesysMcp
                 "not authorized",
                 "access denied",
                 "credentials",
+                "Device User Logon",
+                "Device User Login",
                 // Chinese (zh-CHS)
                 "无效用户验证",
                 "密码无效",
@@ -619,6 +680,27 @@ namespace CodesysMcp
             return errorMessage.IndexOf("Login failed", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
+        public static bool IsConnectionUnavailableMessage(string message)
+        {
+            if (string.IsNullOrWhiteSpace(message)) return false;
+
+            string[] patterns =
+            {
+                "No connection to the device",
+                "rescan your network",
+                "Could not establish connection",
+                "无法连接到设备",
+                "Keine Verbindung zum Gerät"
+            };
+
+            foreach (var p in patterns)
+            {
+                if (message.IndexOf(p, StringComparison.OrdinalIgnoreCase) >= 0)
+                    return true;
+            }
+            return false;
+        }
+
         public static string BuildPlcLoginErrorMessage(string rawError, DeviceCredentials creds, IEnumerable<string> visibleDialogs = null)
         {
             string baseErr = string.IsNullOrWhiteSpace(rawError) ? "PLC login failed." : rawError.Trim();
@@ -636,6 +718,10 @@ namespace CodesysMcp
                   .Append("', passwordSet=")
                   .Append(hasPassword ? "true" : "false")
                   .Append("). Skipped UI-native rawApp.Login fallback to avoid blocking modal dialogs. Retry with explicit plc_login(username=\"...\", password=\"...\") or set CODESYS_DEVICE_USER / CODESYS_DEVICE_PASSWORD environment variables.");
+            }
+            else if (IsConnectionUnavailableMessage(baseErr))
+            {
+                sb.Append("\n[SoftPlcHint] Target device appears unreachable or stopped (e.g. 2-hour SoftPLC demo timer expired). Call manage_softplc(action=\"status\") or manage_softplc(action=\"restart\") to recover a local user-mode SoftPLC, then retry plc_login(mode=\"download\", ensure_running=true).");
             }
 
             if (visibleDialogs != null)
@@ -740,251 +826,308 @@ namespace CodesysMcp
                 DeviceLogonWatchdog.CancelPostFailureErrorSweep();
                 int win32ThreadId = DeviceLogonWatchdog.GetCurrentThreadId();
                 var creds = ResolveDeviceCredentials(username, password);
-                if (!string.IsNullOrEmpty(creds.Username) && CodesysContext.Online != null)
-                {
-                    try
-                    {
-                        var setCredMethod = CodesysContext.Online.GetType().GetMethod("set_default_credentials", new Type[] { typeof(string), typeof(string) });
-                        if (setCredMethod != null)
-                        {
-                            setCredMethod.Invoke(CodesysContext.Online, new object[] { creds.Username, creds.Password ?? string.Empty });
-                            CodesysContext.LogToIde($"[INFO] plc_login: Applied device credentials for user '{creds.Username}' ({creds.Source}) via online.set_default_credentials.");
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        CodesysContext.LogToIde($"[WARNING] plc_login: set_default_credentials failed: {ex.Message}");
-                    }
-                }
-
-
-                var onlineApp = GetOrCreateOnlineApp(appName);
-                var loginMethod = onlineApp.GetType().GetMethod("login");
-                if (loginMethod == null)
-                {
-                    throw new InvalidOperationException("Method 'login' not found on online application.");
-                }
-
-                var param0Type = loginMethod.GetParameters()[0].ParameterType;
-
-                // OnlineChangeOption: Never = 0 (Download), Try = 1 (Online Change with Download fallback), Force = 2, Keep = 3
-                int optionVal = 1; // Default to Try
-                string m = (mode ?? "").Trim().ToLowerInvariant();
-                if (m == "download" || m == "never")
-                {
-                    optionVal = 0;
-                }
-                else if (m == "try" || m == "try_online_change")
-                {
-                    optionVal = 1;
-                }
-                else if (m == "force" || m == "force_online_change")
-                {
-                    optionVal = 2;
-                }
-                else if (m == "keep" || m == "login_only")
-                {
-                    optionVal = 3;
-                }
-
-                object changeOptionObj = Enum.ToObject(param0Type, optionVal);
-                object[] loginArgs = new object[] { changeOptionObj, deleteForeignApps };
+                bool applyScriptCreds = ShouldApplyScriptDefaultCredentials(creds);
+                bool logonCancelledNoCreds = false;
 
                 try
                 {
-                    CodesysContext.LogToIde($"[STEP] plc_login: Calling login({changeOptionObj}, deleteForeignApps={deleteForeignApps}) on Thread={System.Threading.Thread.CurrentThread.ManagedThreadId} (Win32={win32ThreadId}, Apartment={System.Threading.Thread.CurrentThread.GetApartmentState()})...");
-
-                    using (new DeviceLogonWatchdog(win32ThreadId, creds.Username, creds.Password, confirmGenericPrompts: true))
+                    ClearScriptOnlineCredentials(CodesysContext.Online);
+                    if (applyScriptCreds && CodesysContext.Online != null)
                     {
-                        loginMethod.Invoke(onlineApp, loginArgs);
-                    }
-
-                    TryEvictOnlineVarRefs(onlineApp, null);
-                    CodesysContext.LogToIde($"[STEP] plc_login: loginMethod.Invoke returned! Querying status...");
-                    var status = GetOnlineStatus();
-
-                    if (ensureRunning || autoRecoverException)
-                    {
-                        status = EnsureOnlineAppRunningAndHealthy(
-                            onlineApp,
-                            status,
-                            ensureRunning,
-                            autoRecoverException,
-                            () =>
+                        try
+                        {
+                            var setCredMethod = CodesysContext.Online.GetType().GetMethod("set_default_credentials", new Type[] { typeof(string), typeof(string) });
+                            if (setCredMethod != null)
                             {
-                                object downloadOpt = Enum.ToObject(param0Type, 0);
-                                using (new DeviceLogonWatchdog(win32ThreadId, creds.Username, creds.Password, confirmGenericPrompts: true))
-                                {
-                                    loginMethod.Invoke(onlineApp, new object[] { downloadOpt, true });
-                                }
-                                TryEvictOnlineVarRefs(onlineApp, null);
-                                return GetOnlineStatus();
-                            },
-                            GetOnlineStatus);
-                    }
-
-                    if (status.isLoggedIn)
-                    {
-                        CodesysContext.LogToIde($"[SUCCESS] plc_login: Connected to SoftPLC (State: {status.applicationState}, Operation: {status.operationState})");
+                                setCredMethod.Invoke(CodesysContext.Online, new object[] { creds.Username, creds.Password ?? string.Empty });
+                                CodesysContext.LogToIde($"[INFO] plc_login: Applied device credentials for user '{creds.Username}' ({creds.Source}) via online.set_default_credentials.");
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            CodesysContext.LogToIde($"[WARNING] plc_login: set_default_credentials failed: {ex.Message}");
+                        }
                     }
                     else
                     {
-                        CodesysContext.LogToIde($"[WARNING] plc_login: Session login returned false.");
+                        CodesysContext.LogToIde("[INFO] plc_login: No explicit or environment device credentials configured (source='Default'); skipping online.set_default_credentials to preserve IDE session credentials and avoid poisoning auth cache.");
                     }
-                    return status;
-                }
-                catch (TargetInvocationException ex)
-                {
-                    var inner = ex.InnerException ?? ex;
-                    if (ShouldAttemptSessionRebuildFallback(optionVal, inner.Message))
+
+                    var onlineApp = GetOrCreateOnlineApp(appName);
+                    var loginMethod = onlineApp.GetType().GetMethod("login");
+                    if (loginMethod == null)
                     {
-                        CodesysContext.LogToIde($"[INFO] plc_login: ScriptDriverOnline.login failed ({inner.Message}); rebuilding stale session and retrying under DeviceLogonWatchdog...");
-                        try
+                        throw new InvalidOperationException("Method 'login' not found on online application.");
+                    }
+
+                    var param0Type = loginMethod.GetParameters()[0].ParameterType;
+
+                    // OnlineChangeOption: Never = 0 (Download), Try = 1 (Online Change with Download fallback), Force = 2, Keep = 3
+                    int optionVal = 1; // Default to Try
+                    string m = (mode ?? "").Trim().ToLowerInvariant();
+                    if (m == "download" || m == "never")
+                    {
+                        optionVal = 0;
+                    }
+                    else if (m == "try" || m == "try_online_change")
+                    {
+                        optionVal = 1;
+                    }
+                    else if (m == "force" || m == "force_online_change")
+                    {
+                        optionVal = 2;
+                    }
+                    else if (m == "keep" || m == "login_only")
+                    {
+                        optionVal = 3;
+                    }
+
+                    object changeOptionObj = Enum.ToObject(param0Type, optionVal);
+                    object[] loginArgs = new object[] { changeOptionObj, deleteForeignApps };
+
+                    try
+                    {
+                        CodesysContext.LogToIde($"[STEP] plc_login: Calling login({changeOptionObj}, deleteForeignApps={deleteForeignApps}) on Thread={System.Threading.Thread.CurrentThread.ManagedThreadId} (Win32={win32ThreadId}, Apartment={System.Threading.Thread.CurrentThread.GetApartmentState()})...");
+
+                        using (var logonWatchdog = new DeviceLogonWatchdog(
+                            win32ThreadId,
+                            creds.Username,
+                            creds.Password,
+                            confirmGenericPrompts: true,
+                            cancelLogonWithoutCredentials: !applyScriptCreds))
                         {
-                            // Rebuild stale PLC session before retrying (prevents Invalid SessionID on Download)
-                            ClearSession();
-                            System.Threading.Thread.Sleep(250);
-                            if (CodesysContext.Online != null && !string.IsNullOrEmpty(creds.Username))
+                            try
                             {
-                                try
-                                {
-                                    var setCredMethod = CodesysContext.Online.GetType().GetMethod("set_default_credentials", new Type[] { typeof(string), typeof(string) });
-                                    setCredMethod?.Invoke(CodesysContext.Online, new object[] { creds.Username, creds.Password ?? string.Empty });
-                                }
-                                catch { }
+                                loginMethod.Invoke(onlineApp, loginArgs);
                             }
-                            onlineApp = GetOrCreateOnlineApp(appName);
-                            loginMethod = onlineApp.GetType().GetMethod("login");
-
-                            var rawAppMethod = onlineApp.GetType().GetMethod("get_Application",
-                                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
-                            object rawApp = rawAppMethod?.Invoke(onlineApp, null);
-
-                            bool retryHitAuthError = false;
-                            Exception authRetryEx = null;
-                            using (new DeviceLogonWatchdog(win32ThreadId, creds.Username, creds.Password, confirmGenericPrompts: true))
+                            finally
                             {
-                                bool scriptRetryOk = false;
-                                if (loginMethod != null)
+                                logonCancelledNoCreds = logonWatchdog.LogonDialogCancelledDueToMissingCredentials;
+                            }
+                        }
+
+                        TryEvictOnlineVarRefs(onlineApp, null);
+                        CodesysContext.LogToIde($"[STEP] plc_login: loginMethod.Invoke returned! Querying status...");
+                        var status = GetOnlineStatus();
+
+                        if (ensureRunning || autoRecoverException)
+                        {
+                            status = EnsureOnlineAppRunningAndHealthy(
+                                onlineApp,
+                                status,
+                                ensureRunning,
+                                autoRecoverException,
+                                () =>
+                                {
+                                    object downloadOpt = Enum.ToObject(param0Type, 0);
+                                    using (new DeviceLogonWatchdog(
+                                        win32ThreadId,
+                                        creds.Username,
+                                        creds.Password,
+                                        confirmGenericPrompts: true,
+                                        cancelLogonWithoutCredentials: !applyScriptCreds))
+                                    {
+                                        loginMethod.Invoke(onlineApp, new object[] { downloadOpt, true });
+                                    }
+                                    TryEvictOnlineVarRefs(onlineApp, null);
+                                    return GetOnlineStatus();
+                                },
+                                GetOnlineStatus);
+                        }
+
+                        if (status.isLoggedIn)
+                        {
+                            CodesysContext.LogToIde($"[SUCCESS] plc_login: Connected to SoftPLC (State: {status.applicationState}, Operation: {status.operationState})");
+                        }
+                        else
+                        {
+                            CodesysContext.LogToIde($"[WARNING] plc_login: Session login returned false.");
+                        }
+                        return status;
+                    }
+                    catch (TargetInvocationException ex)
+                    {
+                        var inner = ex.InnerException ?? ex;
+                        if (logonCancelledNoCreds)
+                        {
+                            string cancelledMsg = "Target PLC requested Device User Logon credentials, but none were provided. " + inner.Message;
+                            CodesysContext.LogToIde($"[INFO] plc_login: {cancelledMsg}; fast-failing and skipping session rebuild / rawApp.Login fallback.");
+                            var visibleDialogsCancel = DeviceLogonWatchdog.InspectAndDismissLoginErrorDialogs(win32ThreadId);
+                            DeviceLogonWatchdog.StartPostFailureErrorSweep(win32ThreadId, 1500);
+                            string fullCancelErr = BuildPlcLoginErrorMessage(cancelledMsg, creds, visibleDialogsCancel);
+                            CodesysContext.LogToIde($"[ERROR] plc_login failed: {fullCancelErr}");
+                            throw new Exception(fullCancelErr);
+                        }
+
+                        if (ShouldAttemptSessionRebuildFallback(optionVal, inner.Message))
+                        {
+                            CodesysContext.LogToIde($"[INFO] plc_login: ScriptDriverOnline.login failed ({inner.Message}); rebuilding stale session and retrying under DeviceLogonWatchdog...");
+                            try
+                            {
+                                // Rebuild stale PLC session before retrying (prevents Invalid SessionID on Download)
+                                ClearSession();
+                                System.Threading.Thread.Sleep(250);
+                                if (applyScriptCreds && CodesysContext.Online != null)
                                 {
                                     try
                                     {
-                                        CodesysContext.LogToIde("[INFO] plc_login (session rebuild): retrying ScriptDriverOnline.login(Never, true) on fresh session...");
-                                        loginMethod.Invoke(onlineApp, new object[] { Enum.ToObject(param0Type, 0), true });
-                                        scriptRetryOk = GetOnlineStatus().isLoggedIn;
+                                        var setCredMethod = CodesysContext.Online.GetType().GetMethod("set_default_credentials", new Type[] { typeof(string), typeof(string) });
+                                        setCredMethod?.Invoke(CodesysContext.Online, new object[] { creds.Username, creds.Password ?? string.Empty });
                                     }
-                                    catch (Exception srEx)
-                                    {
-                                        var srInner = (srEx is TargetInvocationException t && t.InnerException != null) ? t.InnerException : srEx;
-                                        if (IsAuthenticationFailureMessage(srInner.Message))
-                                        {
-                                            retryHitAuthError = true;
-                                            authRetryEx = srInner;
-                                            CodesysContext.LogToIde($"[INFO] plc_login (session rebuild): Authentication failure detected on retry; skipping UI-native rawApp.Login fallback.");
-                                        }
-                                        else
-                                        {
-                                            CodesysContext.LogToIde($"[INFO] plc_login (session rebuild): ScriptDriverOnline retry note: {srInner.Message}");
-                                        }
-                                    }
+                                    catch { }
                                 }
+                                onlineApp = GetOrCreateOnlineApp(appName);
+                                loginMethod = onlineApp.GetType().GetMethod("login");
 
-                                if (!scriptRetryOk && !retryHitAuthError && rawApp != null)
+                                var rawAppMethod = onlineApp.GetType().GetMethod("get_Application",
+                                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                                object rawApp = rawAppMethod?.Invoke(onlineApp, null);
+
+                                bool retryHitAuthError = false;
+                                Exception authRetryEx = null;
+                                using (var retryWatchdog = new DeviceLogonWatchdog(
+                                    win32ThreadId,
+                                    creds.Username,
+                                    creds.Password,
+                                    confirmGenericPrompts: true,
+                                    cancelLogonWithoutCredentials: !applyScriptCreds))
                                 {
-                                    var nativeLogin = rawApp.GetType().GetMethod("Login", new[] { typeof(bool) });
-                                    if (nativeLogin != null)
+                                    bool scriptRetryOk = false;
+                                    if (loginMethod != null)
                                     {
-                                        nativeLogin.Invoke(rawApp, new object[] { false });
-                                    }
-
-                                    var midStatus = GetOnlineStatus();
-                                    bool hasProgram = midStatus.decodedOperationFlags.Contains("ProgramLoaded")
-                                                      && !string.Equals(midStatus.applicationState, "none", StringComparison.OrdinalIgnoreCase);
-                                    if (!midStatus.isLoggedIn || !hasProgram)
-                                    {
-                                        CodesysContext.LogToIde($"[INFO] plc_login (native fallback): isLoggedIn={midStatus.isLoggedIn}, state={midStatus.applicationState}, hasProgram={hasProgram}; invoking CreateAppOnDevice + Download(false)...");
-                                        var createApp = rawApp.GetType().GetMethod("CreateAppOnDevice", new[] { typeof(string) });
-                                        if (createApp != null)
+                                        try
                                         {
-                                            try { createApp.Invoke(rawApp, new object[] { string.Empty }); }
-                                            catch (Exception caEx)
+                                            CodesysContext.LogToIde("[INFO] plc_login (session rebuild): retrying ScriptDriverOnline.login(Never, true) on fresh session...");
+                                            loginMethod.Invoke(onlineApp, new object[] { Enum.ToObject(param0Type, 0), true });
+                                            scriptRetryOk = GetOnlineStatus().isLoggedIn;
+                                        }
+                                        catch (Exception srEx)
+                                        {
+                                            var srInner = (srEx is TargetInvocationException t && t.InnerException != null) ? t.InnerException : srEx;
+                                            if (retryWatchdog.LogonDialogCancelledDueToMissingCredentials || IsAuthenticationFailureMessage(srInner.Message))
                                             {
-                                                var caInner = (caEx is TargetInvocationException t && t.InnerException != null) ? t.InnerException : caEx;
-                                                CodesysContext.LogToIde($"[INFO] plc_login (native fallback): CreateAppOnDevice note: {caInner.Message}");
+                                                retryHitAuthError = true;
+                                                authRetryEx = retryWatchdog.LogonDialogCancelledDueToMissingCredentials
+                                                    ? new InvalidOperationException("Target PLC requested Device User Logon credentials, but none were provided. " + srInner.Message)
+                                                    : srInner;
+                                                CodesysContext.LogToIde($"[INFO] plc_login (session rebuild): Authentication failure detected on retry; skipping UI-native rawApp.Login fallback.");
+                                            }
+                                            else
+                                            {
+                                                CodesysContext.LogToIde($"[INFO] plc_login (session rebuild): ScriptDriverOnline retry note: {srInner.Message}");
                                             }
                                         }
-                                        var nativeDownload = rawApp.GetType().GetMethod("Download", new[] { typeof(bool) });
-                                        if (nativeDownload != null)
+                                    }
+
+                                    if (!scriptRetryOk && !retryHitAuthError && rawApp != null)
+                                    {
+                                        var nativeLogin = rawApp.GetType().GetMethod("Login", new[] { typeof(bool) });
+                                        if (nativeLogin != null)
                                         {
-                                            nativeDownload.Invoke(rawApp, new object[] { false });
-                                            CodesysContext.LogToIde("[INFO] plc_login (native fallback): Download(false) completed.");
+                                            nativeLogin.Invoke(rawApp, new object[] { false });
+                                        }
+
+                                        var midStatus = GetOnlineStatus();
+                                        bool hasProgram = midStatus.decodedOperationFlags.Contains("ProgramLoaded")
+                                                          && !string.Equals(midStatus.applicationState, "none", StringComparison.OrdinalIgnoreCase);
+                                        if (!midStatus.isLoggedIn || !hasProgram)
+                                        {
+                                            CodesysContext.LogToIde($"[INFO] plc_login (native fallback): isLoggedIn={midStatus.isLoggedIn}, state={midStatus.applicationState}, hasProgram={hasProgram}; invoking CreateAppOnDevice + Download(false)...");
+                                            var createApp = rawApp.GetType().GetMethod("CreateAppOnDevice", new[] { typeof(string) });
+                                            if (createApp != null)
+                                            {
+                                                try { createApp.Invoke(rawApp, new object[] { string.Empty }); }
+                                                catch (Exception caEx)
+                                                {
+                                                    var caInner = (caEx is TargetInvocationException t && t.InnerException != null) ? t.InnerException : caEx;
+                                                    CodesysContext.LogToIde($"[INFO] plc_login (native fallback): CreateAppOnDevice note: {caInner.Message}");
+                                                }
+                                            }
+                                            var nativeDownload = rawApp.GetType().GetMethod("Download", new[] { typeof(bool) });
+                                            if (nativeDownload != null)
+                                            {
+                                                nativeDownload.Invoke(rawApp, new object[] { false });
+                                                CodesysContext.LogToIde("[INFO] plc_login (native fallback): Download(false) completed.");
+                                            }
                                         }
                                     }
                                 }
-                            }
 
-                            if (retryHitAuthError && authRetryEx != null)
-                            {
-                                inner = authRetryEx;
-                            }
-                            else
-                            {
-                                TryEvictOnlineVarRefs(onlineApp, null);
-                                var fbStatus = GetOnlineStatus();
-                                if (fbStatus.isLoggedIn)
+                                if (retryHitAuthError && authRetryEx != null)
                                 {
-                                    if (ensureRunning || autoRecoverException)
+                                    inner = authRetryEx;
+                                }
+                                else
+                                {
+                                    TryEvictOnlineVarRefs(onlineApp, null);
+                                    var fbStatus = GetOnlineStatus();
+                                    if (fbStatus.isLoggedIn)
                                     {
-                                        fbStatus = EnsureOnlineAppRunningAndHealthy(
-                                            onlineApp,
-                                            fbStatus,
-                                            ensureRunning,
-                                            autoRecoverException,
-                                            () =>
-                                            {
-                                                var nativeDl = rawApp?.GetType().GetMethod("Download", new[] { typeof(bool) });
-                                                using (new DeviceLogonWatchdog(win32ThreadId, creds.Username, creds.Password, confirmGenericPrompts: true))
+                                        if (ensureRunning || autoRecoverException)
+                                        {
+                                            fbStatus = EnsureOnlineAppRunningAndHealthy(
+                                                onlineApp,
+                                                fbStatus,
+                                                ensureRunning,
+                                                autoRecoverException,
+                                                () =>
                                                 {
-                                                    nativeDl?.Invoke(rawApp, new object[] { false });
-                                                }
-                                                TryEvictOnlineVarRefs(onlineApp, null);
-                                                return GetOnlineStatus();
-                                            },
-                                            GetOnlineStatus);
+                                                    var nativeDl = rawApp?.GetType().GetMethod("Download", new[] { typeof(bool) });
+                                                    using (new DeviceLogonWatchdog(
+                                                        win32ThreadId,
+                                                        creds.Username,
+                                                        creds.Password,
+                                                        confirmGenericPrompts: true,
+                                                        cancelLogonWithoutCredentials: !applyScriptCreds))
+                                                    {
+                                                        nativeDl?.Invoke(rawApp, new object[] { false });
+                                                    }
+                                                    TryEvictOnlineVarRefs(onlineApp, null);
+                                                    return GetOnlineStatus();
+                                                },
+                                                GetOnlineStatus);
+                                        }
+                                        CodesysContext.LogToIde($"[SUCCESS] plc_login (session rebuild): Connected to SoftPLC (State: {fbStatus.applicationState}, Operation: {fbStatus.operationState})");
+                                        return fbStatus;
                                     }
-                                    CodesysContext.LogToIde($"[SUCCESS] plc_login (session rebuild): Connected to SoftPLC (State: {fbStatus.applicationState}, Operation: {fbStatus.operationState})");
-                                    return fbStatus;
+                                }
+                            }
+                            catch (Exception fbEx)
+                            {
+                                var fbInner = (fbEx is TargetInvocationException tie && tie.InnerException != null) ? tie.InnerException : fbEx;
+                                CodesysContext.LogToIde($"[WARNING] plc_login session rebuild fallback failed: {fbInner.Message}");
+                                if (IsAuthenticationFailureMessage(fbInner.Message))
+                                {
+                                    inner = fbInner;
                                 }
                             }
                         }
-                        catch (Exception fbEx)
+                        else if (IsAuthenticationFailureMessage(inner.Message))
                         {
-                            var fbInner = (fbEx is TargetInvocationException tie && tie.InnerException != null) ? tie.InnerException : fbEx;
-                            CodesysContext.LogToIde($"[WARNING] plc_login session rebuild fallback failed: {fbInner.Message}");
-                            if (IsAuthenticationFailureMessage(fbInner.Message))
-                            {
-                                inner = fbInner;
-                            }
+                            CodesysContext.LogToIde($"[INFO] plc_login: Authentication failure detected ({inner.Message}); fast-failing and skipping session rebuild / rawApp.Login fallback.");
                         }
-                    }
-                    else if (IsAuthenticationFailureMessage(inner.Message))
-                    {
-                        CodesysContext.LogToIde($"[INFO] plc_login: Authentication failure detected ({inner.Message}); fast-failing and skipping session rebuild / rawApp.Login fallback.");
-                    }
 
-                    var visibleDialogs = DeviceLogonWatchdog.InspectAndDismissLoginErrorDialogs(win32ThreadId);
-                    DeviceLogonWatchdog.StartPostFailureErrorSweep(win32ThreadId, 1500);
-                    string fullErr = BuildPlcLoginErrorMessage(inner.ToString(), creds, visibleDialogs);
-                    CodesysContext.LogToIde($"[ERROR] plc_login failed: {fullErr}");
-                    throw new Exception(fullErr);
+                        var visibleDialogs = DeviceLogonWatchdog.InspectAndDismissLoginErrorDialogs(win32ThreadId);
+                        DeviceLogonWatchdog.StartPostFailureErrorSweep(win32ThreadId, 1500);
+                        string fullErr = BuildPlcLoginErrorMessage(inner.ToString(), creds, visibleDialogs);
+                        CodesysContext.LogToIde($"[ERROR] plc_login failed: {fullErr}");
+                        throw new Exception(fullErr);
+                    }
+                    catch (Exception ex)
+                    {
+                        string rawMsg = logonCancelledNoCreds && !IsAuthenticationFailureMessage(ex.Message)
+                            ? "Target PLC requested Device User Logon credentials, but none were provided. " + ex.Message
+                            : ex.ToString();
+                        var visibleDialogs = DeviceLogonWatchdog.InspectAndDismissLoginErrorDialogs(win32ThreadId);
+                        DeviceLogonWatchdog.StartPostFailureErrorSweep(win32ThreadId, 1500);
+                        string fullErr = BuildPlcLoginErrorMessage(rawMsg, creds, visibleDialogs);
+                        CodesysContext.LogToIde($"[ERROR] plc_login failed: {fullErr}");
+                        throw new Exception(fullErr);
+                    }
                 }
-                catch (Exception ex)
+                finally
                 {
-                    var visibleDialogs = DeviceLogonWatchdog.InspectAndDismissLoginErrorDialogs(win32ThreadId);
-                    DeviceLogonWatchdog.StartPostFailureErrorSweep(win32ThreadId, 1500);
-                    string fullErr = BuildPlcLoginErrorMessage(ex.ToString(), creds, visibleDialogs);
-                    CodesysContext.LogToIde($"[ERROR] plc_login failed: {fullErr}");
-                    throw new Exception(fullErr);
+                    ClearScriptOnlineCredentials(CodesysContext.Online);
                 }
             }, 120000);
         }
