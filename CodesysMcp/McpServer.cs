@@ -1556,6 +1556,30 @@ namespace CodesysMcp
                         throw new ArgumentException("Parameter 'parameters' must be an object mapping parameter path/name/ID to value.");
                     return CodesysOperations.SetDeviceParameters(spDevName, spDict);
 
+                case "compare_project_summary":
+                    string cpsBaseline = args.ContainsKey("baseline_path") ? args["baseline_path"]?.ToString() : null;
+                    bool cpsIgnoreWs = args.ContainsKey("ignore_whitespace") && args["ignore_whitespace"] != null && Convert.ToBoolean(args["ignore_whitespace"]);
+                    bool cpsIgnoreComments = args.ContainsKey("ignore_comments") && args["ignore_comments"] != null && Convert.ToBoolean(args["ignore_comments"]);
+                    bool cpsIgnoreProps = args.ContainsKey("ignore_properties") && args["ignore_properties"] != null && Convert.ToBoolean(args["ignore_properties"]);
+                    return CodesysOperations.CompareProjectSummary(cpsBaseline, cpsIgnoreWs, cpsIgnoreComments, cpsIgnoreProps);
+
+                case "compare_project_in_ide":
+                    string cpiAction = args.ContainsKey("action") ? args["action"]?.ToString() : "open";
+                    string cpiBaseline = args.ContainsKey("baseline_path") ? args["baseline_path"]?.ToString() : null;
+                    bool cpiIgnoreWs = args.ContainsKey("ignore_whitespace") && args["ignore_whitespace"] != null && Convert.ToBoolean(args["ignore_whitespace"]);
+                    bool cpiIgnoreComments = args.ContainsKey("ignore_comments") && args["ignore_comments"] != null && Convert.ToBoolean(args["ignore_comments"]);
+                    bool cpiIgnoreProps = args.ContainsKey("ignore_properties") && args["ignore_properties"] != null && Convert.ToBoolean(args["ignore_properties"]);
+                    return CodesysOperations.CompareProjectInIde(cpiBaseline, cpiIgnoreWs, cpiIgnoreComments, cpiIgnoreProps, cpiAction);
+
+                case "get_project_changes":
+                    string gpcScope = args.ContainsKey("scope") ? args["scope"]?.ToString() : "working_tree";
+                    string gpcBaseRef = args.ContainsKey("base_ref") ? args["base_ref"]?.ToString() : null;
+                    bool gpcIncludeDiff = !args.ContainsKey("include_diff") || args["include_diff"] == null || Convert.ToBoolean(args["include_diff"]);
+                    int gpcMaxLines = (args.ContainsKey("max_diff_lines") && args["max_diff_lines"] != null)
+                        ? Convert.ToInt32(args["max_diff_lines"], System.Globalization.CultureInfo.InvariantCulture)
+                        : 400;
+                    return CodesysOperations.GetProjectChanges(gpcScope, gpcBaseRef, gpcIncludeDiff, gpcMaxLines);
+
                 case "reload_plugin":
                 case "hot_reload_dll":
                     string reloadDllPath = args.ContainsKey("dll_path") ? args["dll_path"]?.ToString() : null;

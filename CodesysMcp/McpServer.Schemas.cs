@@ -43,7 +43,9 @@ namespace CodesysMcp
             "capture_webvisu_screenshot",
             "get_task_configuration",
             "list_libraries",
-            "get_device_parameters"
+            "get_device_parameters",
+            "compare_project_summary",
+            "get_project_changes"
         };
 
         private static readonly HashSet<string> DestructiveTools = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -91,7 +93,8 @@ namespace CodesysMcp
             "configure_softmotion",
             "manage_softplc",
             "add_device",
-            "set_device_parameters"
+            "set_device_parameters",
+            "compare_project_in_ide"
         };
 
         public static ToolAnnotationInfo GetToolAnnotation(string toolName)
@@ -1547,6 +1550,55 @@ new
                             parameters = new { type = "object", description = "Non-empty object mapping parameter path/name/ID to desired value (string, number, or boolean)." }
                         },
                         required = new[] { "device_name", "parameters" }
+                    }
+                },
+                new
+                {
+                    name = "compare_project_summary",
+                    description = "Compare the active CODESYS project against the rolling baseline snapshot (<project_dir>/.cds_mcp/snapshots/baseline.project) or an explicit .project file using native ScriptProject.compare_to. Returns structured object-level differences (added, deleted, content_changed, folder_changed, properties_changed, renamed) across POUs, Visu, Device tree, Task config, and Libraries.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            baseline_path = new { type = "string", description = "Optional explicit path to a baseline .project file. Defaults to <project_dir>/.cds_mcp/snapshots/baseline.project (auto-seeded from disk on first call if missing)." },
+                            ignore_whitespace = new { type = "boolean", description = "Ignore whitespace differences (default: false)." },
+                            ignore_comments = new { type = "boolean", description = "Ignore comment differences (default: false)." },
+                            ignore_properties = new { type = "boolean", description = "Ignore object property differences (default: false)." }
+                        }
+                    }
+                },
+                new
+                {
+                    name = "compare_project_in_ide",
+                    description = "Open or close CODESYS IDE's built-in side-by-side Project Compare & Merge editor comparing the active project against the rolling baseline snapshot or an explicit .project file. Skips launching the UI view cleanly if projects are identical to avoid modal dialogs. Note: CODESYS locks project edits while the Compare view is open — call action='close' before editing POUs.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            action = new { type = "string", description = "Action to perform: 'open' (default) to launch the native compare view, or 'close' to close any open native Project Compare view(s).", @enum = new[] { "open", "close" } },
+                            baseline_path = new { type = "string", description = "Optional explicit path to a baseline .project file. Defaults to <project_dir>/.cds_mcp/snapshots/baseline.project (auto-seeded from disk on first call if missing)." },
+                            ignore_whitespace = new { type = "boolean", description = "Ignore whitespace differences (default: false)." },
+                            ignore_comments = new { type = "boolean", description = "Ignore comment differences (default: false)." },
+                            ignore_properties = new { type = "boolean", description = "Ignore object property differences (default: false)." }
+                        }
+                    }
+                },
+                new
+                {
+                    name = "get_project_changes",
+                    description = "Read-only project-wide change tracker merging unsaved live ST editor buffers (SynEdControl.Buffer), current .st sources, and deterministic _meta/*.json snapshots (tasks, libraries, devices, visu) against the .cds_mcp/src Git repository HEAD (or a custom base_ref / commit range). Returns category summary and line-level unified diffs for both manual IDE edits and MCP edits with zero disk writes.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            scope = new { type = "string", description = "Comparison scope: 'working_tree' (default, live project vs HEAD), 'since_last_save' (alias for live vs HEAD), or 'commit' (git diff base_ref..HEAD).", @enum = new[] { "working_tree", "since_last_save", "commit" } },
+                            base_ref = new { type = "string", description = "Optional git ref/commit hash (defaults to 'HEAD' for working_tree/since_last_save, or 'HEAD~1' for commit)." },
+                            include_diff = new { type = "boolean", description = "Include line-level unified diffs (default: true)." },
+                            max_diff_lines = new { type = "integer", description = "Maximum cumulative unified diff lines returned before truncation (default: 400, clamped to 20..5000)." }
+                        }
                     }
                 },
                 new

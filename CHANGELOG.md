@@ -2,6 +2,21 @@
 
 All notable changes to the `codesys-mcp-plugin` (CODESYS Native C# Stdio MCP Server) project will be documented in this file.
 
+## [1.17.0] - 2026-12-27
+
+### Added
+- **Native CODESYS Project Compare Integration (`CodesysOperations.ProjectCompare.cs`, Tools #80–#81, #59)**:
+  - Maintained a rolling baseline snapshot at `<project_dir>\.cds_mcp\snapshots\baseline.project` updated atomically on `create_project`, `open_project`, and `save_project` (lazy auto-seeded from disk on first compare call if missing).
+  - Added read-only **`compare_project_summary`** (Tool #80): invokes native `ScriptProject.compare_to` against a temp copy of the baseline to return structured object-level diffs (`added`, `deleted`, `content_changed`, `folder_changed`, `access_rights_changed`, `properties_changed`, `renamed`) without locking `baseline.project`.
+  - Added **`compare_project_in_ide(action="open"|"close")`** (Tool #81): launches native CODESYS `ProjectCompareCommand` (`{2ACA1CFD-C5B0-420f-904E-96EE3754D8F4}`, `FILE` batch mode) on a staged copy of baseline, skips cleanly when projects are equal to avoid modal dialogs, and closes open `ProjectCompare` views via `IFrame.GetViews()` / `IFrame.CloseView(IView)` so edits can resume cleanly.
+  - Added unit tests and isolated dual-`AppDomain` (`3.5.20.50` / `3.5.22.20`) real-DLL contract verification (`CodesysMcpTests/ProjectCompareTests.cs`).
+- **Project-Wide Git Change Tracking & Deterministic Metadata Mirror (`ProjectMetadataHelper.cs`, `CodesysOperations.ProjectChanges.cs`, Tool #82, #60)**:
+  - Extended the existing `.cds_mcp/src/` single Git mirror with deterministic, LF-normalized, sorted-key JSON snapshots under `_meta/` (`tasks.json`, `libraries.json`, `devices.json`, `visu/<Name>.json`) with content-diff guards and stale `.json` pruning (never touching `.st` files).
+  - Added pure read-only **`get_project_changes(scope="working_tree"|"since_last_save"|"commit", base_ref=null, include_diff=true, max_diff_lines=400)`** (Tool #82): merges unsaved live ST editor buffers (`SynEdControl.Buffer`), current `.st` sources, and live `_meta/*.json` against Git `HEAD` (or `base_ref`) with zero disk writes.
+  - Added unit and temp-Git-repo integration tests (`CodesysMcpTests/ProjectChangesTests.cs`).
+
+Total registered MCP tools: **82** (31 read-only, plus conditional read-only `status` on `configure_softmotion` and `manage_softplc`). Automated test suite: **297 C# + 24 Python PASS**.
+
 ## [1.16.0] - 2026-12-27
 
 ### Added

@@ -583,6 +583,17 @@ namespace CodesysMcp
                 var info = GetProjectInfo();
                 try
                 {
+                    if (!TryCaptureBaselineSnapshot(info?.path ?? targetPath, out _, out string snapErr) && !string.IsNullOrEmpty(snapErr))
+                    {
+                        CodesysContext.LogToIde($"[CodesysMcp] Baseline snapshot on create skipped: {snapErr}");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    CodesysContext.LogToIde($"[CodesysMcp] Baseline snapshot on create failed: {ex.Message}");
+                }
+                try
+                {
                     EnsureDefaultMirrorForOpenProjectInternal();
                 }
                 catch (Exception ex)
@@ -639,6 +650,17 @@ namespace CodesysMcp
                 CodesysOnlineHelper.ClearDutMembersCache();
                 _autoBoundProjectPath = null;
                 var info = GetProjectInfo();
+                try
+                {
+                    if (!TryCaptureBaselineSnapshot(info?.path ?? projectPath, out _, out string snapErr) && !string.IsNullOrEmpty(snapErr))
+                    {
+                        CodesysContext.LogToIde($"[CodesysMcp] Baseline snapshot on open skipped: {snapErr}");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    CodesysContext.LogToIde($"[CodesysMcp] Baseline snapshot on open failed: {ex.Message}");
+                }
                 try
                 {
                     EnsureDefaultMirrorForOpenProjectInternal();
@@ -830,6 +852,10 @@ namespace CodesysMcp
                     _lastProjectFileWriteUtc = (!string.IsNullOrWhiteSpace(savedPath) && File.Exists(savedPath))
                         ? File.GetLastWriteTimeUtc(savedPath)
                         : DateTime.MinValue;
+                    if (!TryCaptureBaselineSnapshot(savedPath, out _, out string snapErr) && !string.IsNullOrEmpty(snapErr))
+                    {
+                        CodesysContext.LogToIde($"[CodesysMcp] Baseline snapshot on save skipped: {snapErr}");
+                    }
                     EnsureDefaultMirrorForOpenProjectInternal();
                     if (SourceMirrorHelper.HasActiveMirror)
                     {

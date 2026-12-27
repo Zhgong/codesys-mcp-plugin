@@ -499,6 +499,10 @@ namespace CodesysMcp
                 }
             }
             var res = SourceMirrorHelper.SyncAll(targetDir, items);
+            if (string.IsNullOrWhiteSpace(rootNode))
+            {
+                TrySyncProjectMetadataToMirrorInternal(targetDir);
+            }
             CodesysContext.LogToIde($"[Mirror → Disk] Sync completed: created={res.created}, updated={res.updated}, deleted={res.deleted}, unchanged={res.unchanged}");
             return res;
         }

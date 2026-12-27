@@ -374,18 +374,18 @@ powershell -ExecutionPolicy Bypass -File run_tests.ps1
 
 ---
 
-## 📊 E2E Compatibility & Reliability Matrix (v1.16.0)
+## 📊 E2E Compatibility & Reliability Matrix (v1.17.0)
 
-### Current Baseline (v1.16.0)
-- **Highlights**: Added `manage_softplc` (Tool #79, `#58`) for local user-mode SoftPLC status & 2-hour demo restart, and fixed `plc_login` default empty credentials poisoning the IDE auth cache plus SP22 `Device User Login` watchdog matching (`#57`).
-- **Registered Tools**: **79** total (**29** read-only, plus conditional read-only `action="status"` on `configure_softmotion` and `manage_softplc`).
-- **Test Baseline**: **284 C# unit & isolated dual-`AppDomain` (`3.5.20.50` / `3.5.22.20`) real-DLL contract tests + 24 Python tests PASS**.
-- **Release History**: See [CHANGELOG.md](CHANGELOG.md) for full release-by-release notes (`v1.9.0`–`v1.16.0`).
+### Current Baseline (v1.17.0)
+- **Highlights**: Added native CODESYS Project Compare (`compare_project_summary` #80, `compare_project_in_ide` #81 with `open`/`close`, rolling `.cds_mcp/snapshots/baseline.project`, `#59`) and project-wide Git change tracking (`get_project_changes` #82 + deterministic `.cds_mcp/src/_meta/*.json` snapshots, `#60`).
+- **Registered Tools**: **82** total (**31** read-only, plus conditional read-only `action="status"` on `configure_softmotion` and `manage_softplc`).
+- **Test Baseline**: **297 C# unit & isolated dual-`AppDomain` (`3.5.20.50` / `3.5.22.20`) real-DLL contract tests + 24 Python tests PASS**.
+- **Release History**: See [CHANGELOG.md](CHANGELOG.md) for full release-by-release notes (`v1.9.0`–`v1.17.0`).
 
 | Functional Category | Tools | `3.5.20.50` (`CODESYS V3.5 SP20 Patch 5`) | `3.5.22.20` (`CODESYS V3.5 SP22 Patch 2`) |
 | :--- | :---: | :---: | :---: |
 | 1. Project, Tasks & Libraries Lifecycle | 18 | PASS (Contract + Offline/IDE*) | PASS (18/18, 100%) |
-| 2. Code Editing, Organization, Search & Mirror | 15 | PASS (Contract + Offline/IDE*) | PASS (15/15, 100%) |
+| 2. Code Editing, Organization, Search, Diff & Mirror | 18 | PASS (Contract + Offline/IDE*) | PASS (18/18, 100%) |
 | 3. Compilation & IDE Diagnostics | 4 | PASS (4/4, 100%) | PASS (4/4, 100%) |
 | 4. Device Tree & SoftMotion Automation | 5 | PASS (Dual-AppDomain Contract*) | PASS (5/5, 100%) |
 | 5. Online Connection, PLC Control & SoftPLC | 6 | PASS (Contract + Unit*) | PASS (6/6, 100%) |
@@ -393,7 +393,7 @@ powershell -ExecutionPolicy Bypass -File run_tests.ps1
 | 7. Real-Time Trace Engine | 4 | PASS (4/4, 100%) | PASS (4/4, 100%) |
 | 8. Logging & Telemetry | 5 | PASS (Offline/IDE*) | PASS (5/5, 100%) |
 | 9. Visu (HMI/WebVisu), IDE UI, Multi-Instance & Hot-Reload | 13 | PASS (Contract + Offline/IDE*) | PASS (13/13, 100%) |
-| **Total** | **79** | **PASS (Contract + Offline/IDE*)** | **PASS (79/79, 100%)** |
+| **Total** | **82** | **PASS (Contract + Offline/IDE*)** | **PASS (82/82, 100%)** |
 
 > `*` Verified end-to-end on `CODESYS 3.5.22.20` with live `CODESYS Control Win V3 x64` SoftPLC (`0` popups). `CODESYS 3.5.20.50` is continuously verified via isolated dual-`AppDomain` real-DLL contract tests alongside offline/IDE suites.
 

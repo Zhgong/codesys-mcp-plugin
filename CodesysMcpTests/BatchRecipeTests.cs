@@ -186,7 +186,7 @@ namespace CodesysMcpTests
             Assert.IsNotNull(result);
             var tools = result["tools"] as ArrayList;
             Assert.IsNotNull(tools);
-            Assert.AreEqual(79, tools.Count);
+            Assert.AreEqual(82, tools.Count);
 
             var names = new List<string>();
             foreach (Dictionary<string, object> t in tools)

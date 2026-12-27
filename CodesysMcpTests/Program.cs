@@ -138,7 +138,9 @@ namespace CodesysMcpTests
                 typeof(ProjectConfigTests),
                 typeof(LibraryLifecycleTests),
                 typeof(DeviceAndSoftMotionTests),
-                typeof(SoftPlcManagerTests)
+                typeof(SoftPlcManagerTests),
+                typeof(ProjectCompareTests),
+                typeof(ProjectChangesTests)
             };
 
             int passed = 0;

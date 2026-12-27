@@ -374,18 +374,18 @@ powershell -ExecutionPolicy Bypass -File run_tests.ps1
 
 ---
 
-## 📊 E2E 版本兼容性与可靠性矩阵 (v1.16.0)
+## 📊 E2E 版本兼容性与可靠性矩阵 (v1.17.0)
 
-### 当前基线 (v1.16.0)
-- **核心更新**：新增 **`manage_softplc`**（第 79 个工具，`#58`）支持本地用户态 SoftPLC 状态查询与 2 小时 Demo 过期一键重启；修复 `plc_login` 默认空凭据污染 IDE 认证缓存，并补齐 SP22 `Device User Login` 弹窗拦截（`#57`）。
-- **已注册工具**：共 **79** 个（**29** 个只读，另 `configure_softmotion` 与 `manage_softplc` 的 `action="status"` 支持只读模式）。
-- **测试基线**：**284 项 C# 单元与隔离双 `AppDomain`（`3.5.20.50` / `3.5.22.20`）真 DLL 契约测试 + 24 项 Python 测试 PASS**。
-- **历史变更**：完整发版记录（`v1.9.0`–`v1.16.0`）请参阅 [CHANGELOG.md](CHANGELOG.md)。
+### 当前基线 (v1.17.0)
+- **核心更新**：新增原生 CODESYS 项目对比（`compare_project_summary` #80、`compare_project_in_ide` #81 支持 `open`/`close` 及滚动 `.cds_mcp/snapshots/baseline.project`，`#59`）与项目级 Git 变更追踪（`get_project_changes` #82 + 确定性 `.cds_mcp/src/_meta/*.json` 快照，`#60`）。
+- **已注册工具**：共 **82** 个（**31** 个只读，另 `configure_softmotion` 与 `manage_softplc` 的 `action="status"` 支持只读模式）。
+- **测试基线**：**297 项 C# 单元与隔离双 `AppDomain`（`3.5.20.50` / `3.5.22.20`）真 DLL 契约测试 + 24 项 Python 测试 PASS**。
+- **历史变更**：完整发版记录（`v1.9.0`–`v1.17.0`）请参阅 [CHANGELOG.md](CHANGELOG.md)。
 
 | 功能模块 | 工具数 | `3.5.20.50` (`CODESYS V3.5 SP20 Patch 5`) | `3.5.22.20` (`CODESYS V3.5 SP22 Patch 2`) |
 | :--- | :---: | :---: | :---: |
 | 1. 工程、任务与库生命周期管理 | 18 | PASS (契约 + 离线/IDE*) | PASS (18/18, 100%) |
-| 2. 代码读写、组织、搜索与镜像 | 15 | PASS (契约 + 离线/IDE*) | PASS (15/15, 100%) |
+| 2. 代码读写、组织、搜索、对比与镜像 | 18 | PASS (契约 + 离线/IDE*) | PASS (18/18, 100%) |
 | 3. 编译诊断与 IDE 消息 | 4 | PASS (4/4, 100%) | PASS (4/4, 100%) |
 | 4. 设备树与 SoftMotion 自动化 | 5 | PASS (双 AppDomain 契约*) | PASS (5/5, 100%) |
 | 5. PLC 在线连接、控制与 SoftPLC | 6 | PASS (契约 + 单元*) | PASS (6/6, 100%) |
@@ -393,7 +393,7 @@ powershell -ExecutionPolicy Bypass -File run_tests.ps1
 | 7. 实时 Trace 示波器 | 4 | PASS (4/4, 100%) | PASS (4/4, 100%) |
 | 8. 日志系统与遥测诊断 | 5 | PASS (离线/IDE*) | PASS (5/5, 100%) |
 | 9. Visu (HMI/WebVisu)、IDE 状态栏、多实例与热更新 | 13 | PASS (契约 + 离线/IDE*) | PASS (13/13, 100%) |
-| **总计** | **79** | **PASS (契约 + 离线/IDE*)** | **PASS (79/79, 100%)** |
+| **总计** | **82** | **PASS (契约 + 离线/IDE*)** | **PASS (82/82, 100%)** |
 
 > `*` 已在 `CODESYS 3.5.22.20` + `CODESYS Control Win V3 x64` SoftPLC 在线环境完成端到端实测（零弹窗）；`CODESYS 3.5.20.50` 持续通过隔离双 `AppDomain` 真 DLL 契约测试与离线/IDE 套件验证。
 
