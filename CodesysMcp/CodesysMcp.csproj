@@ -77,6 +77,8 @@
     <Compile Include="CodesysOperations.Mirror.cs" />
     <Compile Include="CodesysOperations.Pou.cs" />
     <Compile Include="CodesysOperations.ProjectConfig.cs" />
+    <Compile Include="CodesysOperations.ProjectCompare.cs" />
+    <Compile Include="CodesysOperations.ProjectChanges.cs" />
     <Compile Include="CodesysOperations.SearchAndDiff.cs" />
     <Compile Include="CodesysOperations.Visu.Controls.cs" />
     <Compile Include="CodesysOperations.Visu.Core.cs" />
@@ -91,6 +93,7 @@
     <Compile Include="McpServer.Schemas.cs" />
     <Compile Include="PlcTraceAndLoggerHelper.cs" />
     <Compile Include="PlcTraceAndLoggerHelper.Logger.cs" />
+    <Compile Include="ProjectMetadataHelper.cs" />
     <Compile Include="ServerBootstrap.cs" />
     <Compile Include="SourceMirrorHelper.cs" />
     <Compile Include="UpdateCheckHelper.cs" />
