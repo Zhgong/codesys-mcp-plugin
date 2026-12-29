@@ -76,10 +76,11 @@ codesys-mcp-plugin/
 │   ├── CodesysOperations.Visu.Edit.cs   # Native Visu create/edit & preventive diagnostics analyzer
 │   ├── WebVisuScreenshotHelper.cs       # Pure C# zero-dependency headless Edge/Chrome CDP screenshot
 │   ├── McpServer.cs                     # Multi-instance Named Pipe JSON-RPC 2.0 protocol engine
-│   ├── McpServer.Schemas.cs             # Registered MCP tool definitions (78 tools) & dispatch schemas
+│   ├── McpServer.Schemas.cs             # Registered MCP tool definitions (84 tools) & dispatch schemas
 │   ├── CodesysEditorBufferHelper.cs     # Reflection reader for live unsaved ST/declaration editor buffers
 │   ├── SourceMirrorHelper.cs            # One-way .st serializer, SHA-256 diff guard & Git integration
 │   ├── CodesysOnlineHelper.cs           # Online PLC login, control & topology inspection
+│   ├── CodesysOnlineHelper.Gateway.cs   # Device gateway & active communication path management
 │   ├── CodesysOnlineHelper.Variables.cs # Variable read/write, stale handle eviction & forcing
 │   ├── CodesysOnlineHelper.Batch.cs     # Batch atomic writes, DUT struct & array helpers
 │   ├── PlcTraceAndLoggerHelper.cs       # Trace control, hardware triggers & CSV/XML waveform analyzer
@@ -291,6 +292,8 @@ For vulnerability reporting and read-only production hardening, see [SECURITY.md
 | `plc_control` | `command: string` (`start` / `stop` / `reset_cold` / `reset_warm` / `reset_origin`) | Controls PLC execution state. |
 | `get_online_status` | `application?: string` | Queries online connection state, application state, and operating state. |
 | `inspect_online` | `application?: string` | Inspects online environment details and topology. |
+| `get_device_gateway` | `device_name?: string`, `scan_network?: bool`, `gateway?: string` | Read-only inspection of the target device's active gateway/communication path, configured gateways, and cached (or live scanned) devices. |
+| `set_device_gateway` | `device_name?: string`, `gateway?: string`, `ip_address?: string`, `port?: int`, `address?: string`, `target_device_name?: string`, `create_gateway_if_missing?: bool`, `save?: bool` | Binds a device's active gateway and communication path (defaults to local `Gateway-1` / `127.0.0.1`), auto-creating `Gateway-1` if missing. |
 
 ### 5. Variable I/O, Batch Writes, Structs & Arrays
 | Tool Name | Arguments | Description |
@@ -374,13 +377,13 @@ powershell -ExecutionPolicy Bypass -File run_tests.ps1
 
 ---
 
-## 📊 E2E Compatibility & Reliability Matrix (v1.17.0)
+## 📊 E2E Compatibility & Reliability Matrix (v1.18.0)
 
-### Current Baseline (v1.17.0)
-- **Highlights**: Added native CODESYS Project Compare (`compare_project_summary` #80, `compare_project_in_ide` #81 with `open`/`close`, rolling `.cds_mcp/snapshots/baseline.project`, `#59`) and project-wide Git change tracking (`get_project_changes` #82 + deterministic `.cds_mcp/src/_meta/*.json` snapshots, `#60`).
-- **Registered Tools**: **82** total (**31** read-only, plus conditional read-only `action="status"` on `configure_softmotion` and `manage_softplc`).
-- **Test Baseline**: **297 C# unit & isolated dual-`AppDomain` (`3.5.20.50` / `3.5.22.20`) real-DLL contract tests + 24 Python tests PASS**.
-- **Release History**: See [CHANGELOG.md](CHANGELOG.md) for full release-by-release notes (`v1.9.0`–`v1.17.0`).
+### Current Baseline (v1.18.0)
+- **Highlights**: Added device Gateway & active communication path automation (`get_device_gateway` #83, `set_device_gateway` #84, `create_project` `configure_local_gateway`, `plc_login` `[GatewayHint]`, `#62`) and fixed Visualization native creation primary-thread timeout scaling & fallback error preservation (`#61`).
+- **Registered Tools**: **84** total (**32** read-only, plus conditional read-only `action="status"` on `configure_softmotion` and `manage_softplc`).
+- **Test Baseline**: **303 C# unit & isolated dual-`AppDomain` (`3.5.20.50` / `3.5.22.20`) real-DLL contract tests + 24 Python tests PASS**.
+- **Release History**: See [CHANGELOG.md](CHANGELOG.md) for full release-by-release notes (`v1.9.0`–`v1.18.0`).
 
 | Functional Category | Tools | `3.5.20.50` (`CODESYS V3.5 SP20 Patch 5`) | `3.5.22.20` (`CODESYS V3.5 SP22 Patch 2`) |
 | :--- | :---: | :---: | :---: |
@@ -388,12 +391,12 @@ powershell -ExecutionPolicy Bypass -File run_tests.ps1
 | 2. Code Editing, Organization, Search, Diff & Mirror | 18 | PASS (Contract + Offline/IDE*) | PASS (18/18, 100%) |
 | 3. Compilation & IDE Diagnostics | 4 | PASS (4/4, 100%) | PASS (4/4, 100%) |
 | 4. Device Tree & SoftMotion Automation | 5 | PASS (Dual-AppDomain Contract*) | PASS (5/5, 100%) |
-| 5. Online Connection, PLC Control & SoftPLC | 6 | PASS (Contract + Unit*) | PASS (6/6, 100%) |
+| 5. Online Connection, PLC Control & SoftPLC | 8 | PASS (Contract + Unit*) | PASS (8/8, 100%) |
 | 6. Variable I/O, Primitives & Complex Types | 9 | SKIP (SP20 SoftPLC inactive*) | PASS (9/9, 100%) |
 | 7. Real-Time Trace Engine | 4 | PASS (4/4, 100%) | PASS (4/4, 100%) |
 | 8. Logging & Telemetry | 5 | PASS (Offline/IDE*) | PASS (5/5, 100%) |
 | 9. Visu (HMI/WebVisu), IDE UI, Multi-Instance & Hot-Reload | 13 | PASS (Contract + Offline/IDE*) | PASS (13/13, 100%) |
-| **Total** | **82** | **PASS (Contract + Offline/IDE*)** | **PASS (82/82, 100%)** |
+| **Total** | **84** | **PASS (Contract + Offline/IDE*)** | **PASS (84/84, 100%)** |
 
 > `*` Verified end-to-end on `CODESYS 3.5.22.20` with live `CODESYS Control Win V3 x64` SoftPLC (`0` popups). `CODESYS 3.5.20.50` is continuously verified via isolated dual-`AppDomain` real-DLL contract tests alongside offline/IDE suites.
 

@@ -75,10 +75,11 @@ codesys-mcp-plugin/
 │   ├── CodesysOperations.Visu.Edit.cs   # 原生 Visu 创建/增量编辑与预防性诊断分析器
 │   ├── WebVisuScreenshotHelper.cs       # 纯 C# 零依赖无头 Edge/Chrome CDP 截图引擎
 │   ├── McpServer.cs                     # Windows 多实例命名管道全双工 JSON-RPC 2.0 服务端引擎
-│   ├── McpServer.Schemas.cs             # 全部 78 项已注册 MCP 工具 Schema 定义与参数校验
+│   ├── McpServer.Schemas.cs             # 全部 84 项已注册 MCP 工具 Schema 定义与参数校验
 │   ├── CodesysEditorBufferHelper.cs     # IDE 未保存 ST/宣言区编辑框内存缓冲区反射读取器
 │   ├── SourceMirrorHelper.cs            # 单向 .st 序列化器、SHA-256 差异防抖与 Git 集成
 │   ├── CodesysOnlineHelper.cs           # PLC 在线登录、运行控制与拓扑巡检
+│   ├── CodesysOnlineHelper.Gateway.cs   # 设备网关与活动通信路径查询/配置
 │   ├── CodesysOnlineHelper.Variables.cs # 变量读写、失效句柄自动驱逐与强制控制
 │   ├── CodesysOnlineHelper.Batch.cs     # 原子批量写入、DUT 结构体与数组读写
 │   ├── PlcTraceAndLoggerHelper.cs       # Trace 启停、信号触发配置与 CSV/XML 波形分析
@@ -291,6 +292,8 @@ CODESYS Control（如 SoftPLC `CODESYS Control Win V3 x64`）通常启用了设�
 | `plc_control` | `command: string` (`start` / `stop` / `reset_cold` / `reset_warm` / `reset_origin`) | 控制 PLC 运行状态（启动、停止、复位） |
 | `get_online_status` | `application?: string` | 查询 PLC 在线连接状态、应用运行状态与操作状态 |
 | `inspect_online` | `application?: string` | 深度巡检在线环境与设备拓扑 |
+| `get_device_gateway` | `device_name?: string`, `scan_network?: bool`, `gateway?: string` | 只读查询目标设备当前网关/通信路径、已配置网关列表及缓存（或实时扫描）设备 |
+| `set_device_gateway` | `device_name?: string`, `gateway?: string`, `ip_address?: string`, `port?: int`, `address?: string`, `target_device_name?: string`, `create_gateway_if_missing?: bool`, `save?: bool` | 绑定目标设备的活动网关与通信路径（默认本地 `Gateway-1` / `127.0.0.1`），无网关时自动创建 |
 
 ### 5. 变量实时读写、批量写入与复合结构
 | 工具名称 | 参数说明 | 功能描述 |
@@ -374,13 +377,13 @@ powershell -ExecutionPolicy Bypass -File run_tests.ps1
 
 ---
 
-## 📊 E2E 版本兼容性与可靠性矩阵 (v1.17.0)
+## 📊 E2E 版本兼容性与可靠性矩阵 (v1.18.0)
 
-### 当前基线 (v1.17.0)
-- **核心更新**：新增原生 CODESYS 项目对比（`compare_project_summary` #80、`compare_project_in_ide` #81 支持 `open`/`close` 及滚动 `.cds_mcp/snapshots/baseline.project`，`#59`）与项目级 Git 变更追踪（`get_project_changes` #82 + 确定性 `.cds_mcp/src/_meta/*.json` 快照，`#60`）。
-- **已注册工具**：共 **82** 个（**31** 个只读，另 `configure_softmotion` 与 `manage_softplc` 的 `action="status"` 支持只读模式）。
-- **测试基线**：**297 项 C# 单元与隔离双 `AppDomain`（`3.5.20.50` / `3.5.22.20`）真 DLL 契约测试 + 24 项 Python 测试 PASS**。
-- **历史变更**：完整发版记录（`v1.9.0`–`v1.17.0`）请参阅 [CHANGELOG.md](CHANGELOG.md)。
+### 当前基线 (v1.18.0)
+- **核心更新**：新增设备网关与活动通信路径自动化（`get_device_gateway` #83、`set_device_gateway` #84、`create_project` `configure_local_gateway`、`plc_login` `[GatewayHint]`，`#62`），修复 Visu 原生创建主线程超时动态缩放与回退诊断信息保留（`#61`）。
+- **已注册工具**：共 **84** 个（**32** 个只读，另 `configure_softmotion` 与 `manage_softplc` 的 `action="status"` 支持只读模式）。
+- **测试基线**：**303 项 C# 单元与隔离双 `AppDomain`（`3.5.20.50` / `3.5.22.20`）真 DLL 契约测试 + 24 项 Python 测试 PASS**。
+- **历史变更**：完整发版记录（`v1.9.0`–`v1.18.0`）请参阅 [CHANGELOG.md](CHANGELOG.md)。
 
 | 功能模块 | 工具数 | `3.5.20.50` (`CODESYS V3.5 SP20 Patch 5`) | `3.5.22.20` (`CODESYS V3.5 SP22 Patch 2`) |
 | :--- | :---: | :---: | :---: |
@@ -388,12 +391,12 @@ powershell -ExecutionPolicy Bypass -File run_tests.ps1
 | 2. 代码读写、组织、搜索、对比与镜像 | 18 | PASS (契约 + 离线/IDE*) | PASS (18/18, 100%) |
 | 3. 编译诊断与 IDE 消息 | 4 | PASS (4/4, 100%) | PASS (4/4, 100%) |
 | 4. 设备树与 SoftMotion 自动化 | 5 | PASS (双 AppDomain 契约*) | PASS (5/5, 100%) |
-| 5. PLC 在线连接、控制与 SoftPLC | 6 | PASS (契约 + 单元*) | PASS (6/6, 100%) |
+| 5. PLC 在线连接、控制与 SoftPLC | 8 | PASS (契约 + 单元*) | PASS (8/8, 100%) |
 | 6. 变量 I/O、脉冲等待与复杂类型 | 9 | SKIP (SP20 SoftPLC 未激活*) | PASS (9/9, 100%) |
 | 7. 实时 Trace 示波器 | 4 | PASS (4/4, 100%) | PASS (4/4, 100%) |
 | 8. 日志系统与遥测诊断 | 5 | PASS (离线/IDE*) | PASS (5/5, 100%) |
 | 9. Visu (HMI/WebVisu)、IDE 状态栏、多实例与热更新 | 13 | PASS (契约 + 离线/IDE*) | PASS (13/13, 100%) |
-| **总计** | **82** | **PASS (契约 + 离线/IDE*)** | **PASS (82/82, 100%)** |
+| **总计** | **84** | **PASS (契约 + 离线/IDE*)** | **PASS (84/84, 100%)** |
 
 > `*` 已在 `CODESYS 3.5.22.20` + `CODESYS Control Win V3 x64` SoftPLC 在线环境完成端到端实测（零弹窗）；`CODESYS 3.5.20.50` 持续通过隔离双 `AppDomain` 真 DLL 契约测试与离线/IDE 套件验证。
 

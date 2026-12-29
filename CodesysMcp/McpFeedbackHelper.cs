@@ -68,7 +68,13 @@ namespace CodesysMcp
                 { "remove_axis", "remove_device(name=\"...\")" },
                 { "list_device_parameters", "get_device_parameters(device_name=\"...\")" },
                 { "read_device_parameters", "get_device_parameters(device_name=\"...\")" },
-                { "write_device_parameters", "set_device_parameters(device_name=\"...\", parameters={...})" }
+                { "write_device_parameters", "set_device_parameters(device_name=\"...\", parameters={...})" },
+                { "list_gateways", "get_device_gateway()" },
+                { "get_gateway", "get_device_gateway()" },
+                { "scan_network", "get_device_gateway(scan_network=true)" },
+                { "configure_device_gateway", "set_device_gateway(ip_address=\"127.0.0.1\")" },
+                { "set_gateway", "set_device_gateway(ip_address=\"127.0.0.1\")" },
+                { "set_active_path", "set_device_gateway(ip_address=\"127.0.0.1\")" }
             };
 
         public static string SuggestClosestTool(string unknownTool, IEnumerable<string> registeredTools)

@@ -30,7 +30,7 @@ namespace CodesysMcpTests
 
             var tools = result["tools"] as ArrayList;
             Assert.IsNotNull(tools, "tools array should not be null");
-            Assert.AreEqual(82, tools.Count, "Expected exactly 82 registered tools");
+            Assert.AreEqual(84, tools.Count, "Expected exactly 84 registered tools");
 
             var expectedTools = new HashSet<string>
             {
@@ -65,6 +65,8 @@ namespace CodesysMcpTests
                 "create_boot_application",
                 "get_online_status",
                 "inspect_online",
+                "get_device_gateway",
+                "set_device_gateway",
                 "plc_login",
                 "manage_softplc",
                 "plc_logout",
