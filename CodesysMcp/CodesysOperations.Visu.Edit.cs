@@ -416,6 +416,7 @@ namespace CodesysMcp
                 return null;
             }
 
+            int timeoutMs = ComputeVisuOperationTimeoutMs(controls != null ? controls.Count : 0);
             try
             {
                 return CodesysContext.RunOnPrimaryThread(() =>
@@ -694,13 +695,54 @@ namespace CodesysMcp
                         message = $"Created native Visualization '{visuName}' with {addedCount} control(s)" +
                                   (warnings.Count > 0 ? $" ({warnings.Count} warning(s))." : ".")
                     };
-                });
+                }, timeoutMs);
+            }
+            catch (TimeoutException tex)
+            {
+                CodesysContext.LogToIde($"[Visu] TryCreateVisualizationNative('{visuName}') timed out after {timeoutMs}ms (UI thread work may still be completing): {tex}", 4);
+                throw new TimeoutException(
+                    $"Native Visualization creation for '{visuName}' timed out after {timeoutMs}ms while waiting for the CODESYS UI thread (controls={(controls != null ? controls.Count : 0)}). Skipped XML fallback because the UI thread operation may still be completing; inspect the visualization before retrying.",
+                    tex);
             }
             catch (Exception ex)
             {
-                fallbackReason = (ex.InnerException ?? ex).Message;
+                CodesysContext.LogToIde($"[Visu] TryCreateVisualizationNative('{visuName}') failed, falling back to XML: {ex}", 4);
+                fallbackReason = FormatVisuNativeException(ex);
                 return null;
             }
+        }
+
+        public static int ComputeVisuOperationTimeoutMs(int itemCount)
+        {
+            const int baseMs = 60000;
+            const int perItemMs = 1500;
+            const int maxMs = 300000;
+            int count = itemCount < 0 ? 0 : itemCount;
+            long total = baseMs + (long)count * perItemMs;
+            return (int)Math.Min(maxMs, Math.Max(baseMs, total));
+        }
+
+        public static string FormatVisuNativeException(Exception ex)
+        {
+            if (ex == null) return string.Empty;
+            var cur = ex;
+            while (cur is System.Reflection.TargetInvocationException && cur.InnerException != null)
+            {
+                cur = cur.InnerException;
+            }
+            return $"{cur.GetType().Name}: {cur.Message}";
+        }
+
+        public static string FormatVisuFallbackFailureMessage(string visuName, string nativeFallbackReason, Exception xmlFallbackException)
+        {
+            string xmlErr = xmlFallbackException == null
+                ? "unknown XML fallback error"
+                : FormatVisuNativeException(xmlFallbackException);
+            if (!string.IsNullOrWhiteSpace(nativeFallbackReason))
+            {
+                return $"Failed to create Visualization '{visuName}'. Native API failed ({nativeFallbackReason}); XML fallback also failed: {xmlErr}";
+            }
+            return $"Failed to create Visualization '{visuName}'. XML fallback failed: {xmlErr}";
         }
 
         public static VisuCreateResult CreateVisualization(
@@ -729,7 +771,17 @@ namespace CodesysMcp
             string tempPath = Path.Combine(tempDir, $"{cleanName}_{DateTime.UtcNow:yyyyMMdd_HHmmss_fff}.export");
             File.WriteAllText(tempPath, xml, new UTF8Encoding(false));
 
-            var imp = ImportVisuXml(tempPath, parentPath, overwrite);
+            VisuImportResult imp;
+            try
+            {
+                imp = ImportVisuXml(tempPath, parentPath, overwrite);
+            }
+            catch (Exception impEx)
+            {
+                throw new InvalidOperationException(
+                    FormatVisuFallbackFailureMessage(cleanName, fallbackReason, impEx),
+                    impEx);
+            }
             var warnings = new List<string>();
             if (!string.IsNullOrEmpty(fallbackReason))
                 warnings.Add($"Native API unavailable, used XML fallback: {fallbackReason}");
@@ -819,6 +871,7 @@ namespace CodesysMcp
                 };
             }
 
+            int editTimeoutMs = ComputeVisuOperationTimeoutMs(ops.Count);
             return CodesysContext.RunOnPrimaryThread(() =>
             {
                 var warnings = new List<string>();
@@ -1230,7 +1283,7 @@ namespace CodesysMcp
                     message = $"Edited Visualization '{cleanName}': +{added} ~{updated} -{deleted} (elements {beforeList.Count} -> {afterList.Count})" +
                               (warnings.Count > 0 ? $" ({warnings.Count} warning(s))." : ".")
                 };
-            });
+            }, editTimeoutMs);
         }
 
         private static string NormalizeInvisibleValue(object rawValue)

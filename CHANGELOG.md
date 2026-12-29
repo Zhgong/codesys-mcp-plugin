@@ -2,6 +2,23 @@
 
 All notable changes to the `codesys-mcp-plugin` (CODESYS Native C# Stdio MCP Server) project will be documented in this file.
 
+## [1.18.0] - 2026-12-29
+
+### Added
+- **Device Gateway & Active Communication Path Automation (`CodesysOnlineHelper.Gateway.cs`, Tools #83–#84, #62)**:
+  - Added read-only **`get_device_gateway(device_name?, scan_network=false, gateway?)`** (Tool #83): inspects `currentPath` via `get_device_communication_settings()`, lists configured CODESYS gateways, returns cached scan results by default (`scan_network=true` runs live `perform_network_scan()`), and validates that `gatewayGuid` matches a locally configured gateway (catching stale template GUIDs from `Standard.project`).
+  - Added idempotent write **`set_device_gateway(device_name?, gateway?, ip_address="127.0.0.1", port?, address?, target_device_name?, create_gateway_if_missing=true, save=false)`** (Tool #84): binds a device's active communication path by IP address, logical address, or scanned device name, automatically creating local `Gateway-1` (`localhost:1217`) if missing.
+  - Added optional `configure_local_gateway` to **`create_project`** (defaults to `true` for `control_win_x64` and `control_win_x86` presets, best-effort non-fatal auto-binding before `proj.save()`).
+  - Added `IsGatewayNotConfiguredMessage` fast-fail (EN/ZH/DE) and actionable `[GatewayHint]` in **`plc_login`**.
+  - Added unit tests and isolated dual-`AppDomain` (`3.5.20.50` / `3.5.22.20`) real-DLL contract test (`TestCodesysGatewayAndDeviceCommContractIfInstalled`).
+
+### Fixed
+- **Visualization Native Creation Primary-Thread Timeout & Fallback Diagnostics (`CodesysOperations.Visu.Edit.cs`, `CodesysOperations.Visu.Core.cs`, #61)**:
+  - Scaled `RunOnPrimaryThread` timeout via `ComputeVisuOperationTimeoutMs(itemCount)` (`60s + 1.5s/item`, clamped `[60s, 300s]`) and raised `ExportVisuXml` / `ImportVisuXml` timeouts from `30s` to `120s`.
+  - Skipped XML fallback on `TimeoutException` to prevent concurrent UI-thread writes or misleading `.library` `POUs` container errors, and preserved the original `nativeFallbackReason` when XML fallback fails.
+
+Total registered MCP tools: **84** (32 read-only, plus conditional read-only `status` on `configure_softmotion` and `manage_softplc`). Automated test suite: **303 C# + 24 Python PASS**.
+
 ## [1.17.0] - 2026-12-27
 
 ### Added

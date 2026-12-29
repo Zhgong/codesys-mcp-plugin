@@ -45,7 +45,8 @@ namespace CodesysMcp
             "list_libraries",
             "get_device_parameters",
             "compare_project_summary",
-            "get_project_changes"
+            "get_project_changes",
+            "get_device_gateway"
         };
 
         private static readonly HashSet<string> DestructiveTools = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -94,7 +95,8 @@ namespace CodesysMcp
             "manage_softplc",
             "add_device",
             "set_device_parameters",
-            "compare_project_in_ide"
+            "compare_project_in_ide",
+            "set_device_gateway"
         };
 
         public static ToolAnnotationInfo GetToolAnnotation(string toolName)
@@ -247,7 +249,8 @@ namespace CodesysMcp
                             device_type = new { type = "integer", description = "Optional explicit CODESYS device type (e.g. 4096)" },
                             device_id = new { type = "string", description = "Optional explicit CODESYS device ID (e.g. '0000 0004')" },
                             device_version = new { type = "string", description = "Optional explicit device version (defaults to current IDE version)" },
-                            close_existing = new { type = "boolean", description = "Close currently open project before creating (default: true)" }
+                            close_existing = new { type = "boolean", description = "Close currently open project before creating (default: true)" },
+                            configure_local_gateway = new { type = "boolean", description = "Bind local SoftPLC gateway (Gateway-1 / 127.0.0.1) to Device before saving. Defaults to true for control_win_x64 and control_win_x86 presets." }
                         },
                         required = new[] { "path" }
                     }
@@ -1598,6 +1601,41 @@ new
                             base_ref = new { type = "string", description = "Optional git ref/commit hash (defaults to 'HEAD' for working_tree/since_last_save, or 'HEAD~1' for commit)." },
                             include_diff = new { type = "boolean", description = "Include line-level unified diffs (default: true)." },
                             max_diff_lines = new { type = "integer", description = "Maximum cumulative unified diff lines returned before truncation (default: 400, clamped to 20..5000)." }
+                        }
+                    }
+                },
+                new
+                {
+                    name = "get_device_gateway",
+                    description = "Inspect the target device's active gateway/communication path (via get_device_communication_settings), all configured CODESYS gateways, and cached (or live scanned when scan_network=true) devices.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            device_name = new { type = "string", description = "Optional PLC device object name (defaults to root 'Device')" },
+                            scan_network = new { type = "boolean", description = "Perform a live perform_network_scan() on matching gateway(s) (~10s). Defaults to false (uses cached scan results)." },
+                            gateway = new { type = "string", description = "Optional gateway name or GUID filter when scan_network=true" }
+                        }
+                    }
+                },
+                new
+                {
+                    name = "set_device_gateway",
+                    description = "Bind a PLC device's active gateway and communication path by IP address (default '127.0.0.1'), logical address, or scanned device name. Automatically creates local Gateway-1 (localhost:1217) if no gateways exist.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            device_name = new { type = "string", description = "Optional PLC device object name (defaults to root 'Device')" },
+                            gateway = new { type = "string", description = "Optional gateway name or GUID (defaults to 'Gateway-1', or first configured gateway)" },
+                            ip_address = new { type = "string", description = "Target PLC IP address or hostname (default '127.0.0.1' if no target selector is passed)" },
+                            port = new { type = "integer", description = "Optional TCP port for ip_address (1-65535; CODESYS default is 11740)" },
+                            address = new { type = "string", description = "Optional CODESYS logical device address (e.g. '000F') from get_device_gateway(scan_network=true)" },
+                            target_device_name = new { type = "string", description = "Optional scanned device name (e.g. 'WIN11') from get_device_gateway(scan_network=true)" },
+                            create_gateway_if_missing = new { type = "boolean", description = "Create local Gateway-1 (localhost:1217) if no gateways are configured (default: true)" },
+                            save = new { type = "boolean", description = "Save the active project after updating the gateway path (default: false)" }
                         }
                     }
                 },

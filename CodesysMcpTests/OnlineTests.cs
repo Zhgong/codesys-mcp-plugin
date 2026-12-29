@@ -1073,5 +1073,272 @@ namespace CodesysMcpTests
 
             Console.WriteLine($"    (Verified ScriptOnline credential contract across {checkedCount} installed CODESYS version(s))");
         }
+
+        [TestMethod]
+        public void TestResolveGatewayBindTargetAndValidation()
+        {
+            var def = CodesysOnlineHelper.ResolveGatewayBindTarget(null, null, null, null);
+            Assert.AreEqual("ip", def.Mode);
+            Assert.AreEqual("127.0.0.1", def.Value);
+            Assert.IsNull(def.Port);
+
+            var ipPort = CodesysOnlineHelper.ResolveGatewayBindTarget(" 192.168.1.50 ", 11740, null, null);
+            Assert.AreEqual("ip", ipPort.Mode);
+            Assert.AreEqual("192.168.1.50", ipPort.Value);
+            Assert.AreEqual((ushort)11740, ipPort.Port);
+
+            var addr = CodesysOnlineHelper.ResolveGatewayBindTarget(null, null, " 000F ", null);
+            Assert.AreEqual("address", addr.Mode);
+            Assert.AreEqual("000F", addr.Value);
+            Assert.IsNull(addr.Port);
+
+            var dev = CodesysOnlineHelper.ResolveGatewayBindTarget(null, null, null, " WIN11 ");
+            Assert.AreEqual("device_name", dev.Mode);
+            Assert.AreEqual("WIN11", dev.Value);
+
+            bool threwExclusive = false;
+            try { CodesysOnlineHelper.ResolveGatewayBindTarget("127.0.0.1", null, "000F", null); }
+            catch (ArgumentException) { threwExclusive = true; }
+            Assert.IsTrue(threwExclusive, "Expected ArgumentException for mutually exclusive targets.");
+
+            bool threwPortWithAddr = false;
+            try { CodesysOnlineHelper.ResolveGatewayBindTarget(null, 11740, "000F", null); }
+            catch (ArgumentException) { threwPortWithAddr = true; }
+            Assert.IsTrue(threwPortWithAddr, "Expected ArgumentException for port with address.");
+
+            bool threwBadPort = false;
+            try { CodesysOnlineHelper.ResolveGatewayBindTarget("127.0.0.1", 70000, null, null); }
+            catch (ArgumentException) { threwBadPort = true; }
+            Assert.IsTrue(threwBadPort, "Expected ArgumentException for out-of-range port.");
+        }
+
+        [TestMethod]
+        public void TestSelectGatewayEntryAndConfiguredCheck()
+        {
+            var gws = new List<GatewayInfo>
+            {
+                new GatewayInfo { name = "Remote-GW", guid = "11111111-1111-1111-1111-111111111111" },
+                new GatewayInfo { name = "Gateway-1", guid = "d594fc6d-932b-44e5-9afc-f86529ff6278" }
+            };
+
+            Assert.AreEqual("Gateway-1", CodesysOnlineHelper.SelectGatewayEntry(gws, null).name);
+            Assert.AreEqual("Remote-GW", CodesysOnlineHelper.SelectGatewayEntry(gws, "remote-gw").name);
+            Assert.AreEqual("Remote-GW", CodesysOnlineHelper.SelectGatewayEntry(gws, "{11111111-1111-1111-1111-111111111111}").name);
+            Assert.IsNull(CodesysOnlineHelper.SelectGatewayEntry(gws, "Missing-GW"));
+            Assert.AreEqual("Remote-GW", CodesysOnlineHelper.SelectGatewayEntry(new List<GatewayInfo> { gws[0] }, null).name);
+
+            Assert.IsFalse(CodesysOnlineHelper.IsCommunicationPathConfigured(null));
+            Assert.IsFalse(CodesysOnlineHelper.IsCommunicationPathConfigured(new DeviceCommunicationPathInfo { gatewayGuid = Guid.Empty.ToString(), deviceAddress = "000F" }));
+            Assert.IsFalse(CodesysOnlineHelper.IsCommunicationPathConfigured(new DeviceCommunicationPathInfo { gatewayGuid = "d594fc6d-932b-44e5-9afc-f86529ff6278" }));
+            Assert.IsTrue(CodesysOnlineHelper.IsCommunicationPathConfigured(new DeviceCommunicationPathInfo { gatewayGuid = "d594fc6d-932b-44e5-9afc-f86529ff6278", deviceAddress = "000F" }));
+            Assert.IsTrue(CodesysOnlineHelper.IsCommunicationPathConfigured(new DeviceCommunicationPathInfo { gatewayGuid = "d594fc6d-932b-44e5-9afc-f86529ff6278", deviceName = "WIN11" }));
+            // Stale gateway GUID from Standard.project template must report false when known gateways list is supplied
+            Assert.IsFalse(CodesysOnlineHelper.IsCommunicationPathConfigured(new DeviceCommunicationPathInfo { gatewayGuid = "e907bbcd-d9b3-4089-94d6-e03d6fa2f2b4", deviceAddress = "0268" }, gws));
+            Assert.IsTrue(CodesysOnlineHelper.IsCommunicationPathConfigured(new DeviceCommunicationPathInfo { gatewayGuid = "d594fc6d-932b-44e5-9afc-f86529ff6278", deviceAddress = "0268" }, gws));
+        }
+
+        [TestMethod]
+        public void TestPlcLoginGatewayNotConfiguredFastFailAndHint()
+        {
+            const string err = "Login failed:\nUnable to connect to the device for item 'Device.Application' due to the following reason:\nGateway not configured properly";
+            Assert.IsTrue(CodesysOnlineHelper.IsGatewayNotConfiguredMessage(err));
+            Assert.IsTrue(CodesysOnlineHelper.IsGatewayNotConfiguredMessage("网关未正确配置"));
+            Assert.IsTrue(CodesysOnlineHelper.IsGatewayNotConfiguredMessage("Gateway ist nicht richtig konfiguriert"));
+            Assert.IsFalse(CodesysOnlineHelper.IsGatewayNotConfiguredMessage("No connection to the device"));
+
+            Assert.IsFalse(CodesysOnlineHelper.ShouldAttemptSessionRebuildFallback(0, err));
+            Assert.IsFalse(CodesysOnlineHelper.ShouldAttemptSessionRebuildFallback(1, err));
+
+            var creds = new DeviceCredentials { Username = "admin", Password = "", Source = "Default" };
+            string formatted = CodesysOnlineHelper.BuildPlcLoginErrorMessage(err, creds);
+            Assert.IsTrue(formatted.Contains("[GatewayHint]"), "Expected [GatewayHint] in formatted error.");
+            Assert.IsTrue(formatted.Contains("set_device_gateway"), "Expected set_device_gateway suggestion.");
+            Assert.IsTrue(formatted.Contains("get_device_gateway"), "Expected get_device_gateway suggestion.");
+        }
+
+        private sealed class GatewayContractVerifier : MarshalByRefObject
+        {
+            public string Verify(string root)
+            {
+                string[] skipLocaleTokens =
+                {
+                    "\\de\\", "\\en\\", "\\es\\", "\\fr\\", "\\it\\", "\\ja\\", "\\pt-BR\\", "\\ru\\", "\\tr\\", "\\zh-CHS\\"
+                };
+
+                string sdoPath = Directory.GetFiles(root, "ScriptDriverOnline.plugin.dll", SearchOption.AllDirectories).FirstOrDefault();
+                string devPath = Directory.GetFiles(root, "ScriptDriverDeviceObject.plugin.dll", SearchOption.AllDirectories).FirstOrDefault();
+                if (sdoPath == null || devPath == null || !File.Exists(sdoPath) || !File.Exists(devPath))
+                    return "SKIP";
+
+                string[] searchDirs =
+                {
+                    Path.Combine(root, "Common"),
+                    Path.Combine(root, "LacBinaries"),
+                    Path.Combine(root, "PlugIns"),
+                    Path.Combine(root, "AdditionalFolders")
+                };
+
+                var candidatesByName = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+                foreach (var dir in searchDirs)
+                {
+                    if (!Directory.Exists(dir)) continue;
+                    foreach (var dll in Directory.GetFiles(dir, "*.dll", SearchOption.AllDirectories))
+                    {
+                        if (skipLocaleTokens.Any(tok => dll.IndexOf(tok, StringComparison.OrdinalIgnoreCase) >= 0)) continue;
+                        string key = Path.GetFileNameWithoutExtension(dll);
+                        if (!candidatesByName.TryGetValue(key, out var list))
+                        {
+                            list = new List<string>();
+                            candidatesByName[key] = list;
+                        }
+                        list.Add(dll);
+                    }
+                }
+
+                var resolvedCache = new Dictionary<string, Assembly>(StringComparer.OrdinalIgnoreCase);
+                var resolving = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                ResolveEventHandler resolver = (s, e) =>
+                {
+                    try
+                    {
+                        if (resolvedCache.TryGetValue(e.Name, out var cached)) return cached;
+                        var reqName = new AssemblyName(e.Name);
+                        if (reqName.Name.EndsWith(".resources", StringComparison.OrdinalIgnoreCase)) return null;
+                        if (resolving.Contains(reqName.Name)) return null;
+                        resolving.Add(reqName.Name);
+                        try
+                        {
+                            if (!candidatesByName.TryGetValue(reqName.Name, out var list) &&
+                                !candidatesByName.TryGetValue(reqName.Name + ".plugin", out list))
+                            {
+                                return null;
+                            }
+
+                            string best = null;
+                            if (reqName.Version != null)
+                            {
+                                best = list.FirstOrDefault(p =>
+                                {
+                                    try { return AssemblyName.GetAssemblyName(p).Version == reqName.Version; }
+                                    catch { return false; }
+                                });
+                            }
+                            best = best ?? list.FirstOrDefault();
+                            if (best != null)
+                            {
+                                var loaded = Assembly.LoadFrom(best);
+                                resolvedCache[e.Name] = loaded;
+                                return loaded;
+                            }
+                        }
+                        finally
+                        {
+                            resolving.Remove(reqName.Name);
+                        }
+                    }
+                    catch { }
+                    return null;
+                };
+
+                AppDomain.CurrentDomain.AssemblyResolve += resolver;
+                try
+                {
+                    var flags = BindingFlags.Public | BindingFlags.Instance;
+
+                    // ScriptDriverDeviceObject contract
+                    var devAsm = Assembly.LoadFrom(devPath);
+                    var devObjType = devAsm.GetType("_3S.CoDeSys.ScriptDriverDeviceObject.ScriptDeviceObject", true);
+                    if (devObjType.GetMethod("get_gateway", flags, null, Type.EmptyTypes, null) == null)
+                        return $"FAIL: ScriptDeviceObject.get_gateway() missing in {root}";
+                    if (devObjType.GetMethod("get_address", flags, null, Type.EmptyTypes, null) == null)
+                        return $"FAIL: ScriptDeviceObject.get_address() missing in {root}";
+                    if (devObjType.GetMethod("get_device_communication_settings", flags, null, Type.EmptyTypes, null) == null)
+                        return $"FAIL: ScriptDeviceObject.get_device_communication_settings() missing in {root}";
+                    if (devObjType.GetMethod("set_gateway_and_ip_address", flags, null, new[] { typeof(Guid), typeof(string) }, null) == null)
+                        return $"FAIL: ScriptDeviceObject.set_gateway_and_ip_address(Guid, string) missing in {root}";
+                    if (devObjType.GetMethod("set_gateway_and_ip_address", flags, null, new[] { typeof(Guid), typeof(string), typeof(ushort) }, null) == null)
+                        return $"FAIL: ScriptDeviceObject.set_gateway_and_ip_address(Guid, string, ushort) missing in {root}";
+                    if (devObjType.GetMethod("set_gateway_and_address", flags, null, new[] { typeof(Guid), typeof(string) }, null) == null)
+                        return $"FAIL: ScriptDeviceObject.set_gateway_and_address(Guid, string) missing in {root}";
+                    if (devObjType.GetMethod("set_gateway_and_device_name", flags, null, new[] { typeof(Guid), typeof(string) }, null) == null)
+                        return $"FAIL: ScriptDeviceObject.set_gateway_and_device_name(Guid, string) missing in {root}";
+
+                    var commType = devAsm.GetType("_3S.CoDeSys.ScriptDriverDeviceObject.ScriptCommunicationSettings", true);
+                    foreach (string propName in new[] { "gateway_guid", "device_address", "device_name", "scanned_device_name", "scanned_ip_address_and_port" })
+                    {
+                        if (commType.GetProperty(propName, flags) == null)
+                            return $"FAIL: ScriptCommunicationSettings.{propName} missing in {root}";
+                    }
+
+                    // ScriptDriverOnline contract
+                    var sdoAsm = Assembly.LoadFrom(sdoPath);
+                    var scriptOnlineType = sdoAsm.GetType("_3S.CoDeSys.ScriptDriverOnline.ScriptOnline", true);
+                    if (scriptOnlineType.GetProperty("gateways", flags) == null)
+                        return $"FAIL: ScriptOnline.gateways missing in {root}";
+                    if (scriptOnlineType.GetProperty("gateway_drivers", flags) == null)
+                        return $"FAIL: ScriptOnline.gateway_drivers missing in {root}";
+
+                    var gatewaysType = sdoAsm.GetType("_3S.CoDeSys.ScriptDriverOnline.ScriptGateways", true);
+                    if (!gatewaysType.GetMethods(flags).Any(m => m.Name == "add_new_gateway" && m.GetParameters().Length == 4))
+                        return $"FAIL: ScriptGateways.add_new_gateway(4-arg) missing in {root}";
+
+                    var gatewayType = sdoAsm.GetType("_3S.CoDeSys.ScriptDriverOnline.ScriptGateway", true);
+                    foreach (string propName in new[] { "name", "guid", "config_params", "gateway_driver" })
+                    {
+                        if (gatewayType.GetProperty(propName, flags) == null)
+                            return $"FAIL: ScriptGateway.{propName} missing in {root}";
+                    }
+                    if (gatewayType.GetMethod("perform_network_scan", flags, null, Type.EmptyTypes, null) == null)
+                        return $"FAIL: ScriptGateway.perform_network_scan() missing in {root}";
+                    if (gatewayType.GetMethod("get_cached_network_scan_result", flags, null, Type.EmptyTypes, null) == null)
+                        return $"FAIL: ScriptGateway.get_cached_network_scan_result() missing in {root}";
+
+                    return "OK";
+                }
+                finally
+                {
+                    AppDomain.CurrentDomain.AssemblyResolve -= resolver;
+                }
+            }
+        }
+
+        [TestMethod]
+        [STAThread]
+        public void TestCodesysGatewayAndDeviceCommContractIfInstalled()
+        {
+            string[] candidateRoots =
+            {
+                @"C:\Program Files (x86)\CODESYS 3.5.20.50\CODESYS",
+                @"C:\Program Files\CODESYS 3.5.22.20\CODESYS"
+            };
+
+            int checkedCount = 0;
+            foreach (var root in candidateRoots)
+            {
+                if (!Directory.Exists(root)) continue;
+
+                var setup = new AppDomainSetup
+                {
+                    ApplicationBase = AppDomain.CurrentDomain.BaseDirectory
+                };
+                var domain = AppDomain.CreateDomain("GatewayContract_" + checkedCount, null, setup);
+                try
+                {
+                    var verifier = (GatewayContractVerifier)domain.CreateInstanceAndUnwrap(
+                        typeof(GatewayContractVerifier).Assembly.FullName,
+                        typeof(GatewayContractVerifier).FullName);
+                    string res = verifier.Verify(root);
+                    if (res == "SKIP") continue;
+                    Assert.AreEqual("OK", res, res);
+                    checkedCount++;
+                }
+                finally
+                {
+                    AppDomain.Unload(domain);
+                }
+            }
+
+            Console.WriteLine($"    (Verified Gateway & DeviceComm contract across {checkedCount} installed CODESYS version(s))");
+        }
     }
 }

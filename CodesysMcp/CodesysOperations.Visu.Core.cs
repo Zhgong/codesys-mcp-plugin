@@ -752,7 +752,7 @@ namespace CodesysMcp
                     warning = warning,
                     message = $"Exported '{visuName.Trim()}' to '{destPath}' ({fi.Length} bytes, recursive={effectiveRecursive}, childCount={childCount})."
                 };
-            });
+            }, 120000);
         }
 
         public static VisuInspectResult InspectVisuBindings(string visuName = null, string xmlPath = null)
@@ -860,7 +860,7 @@ namespace CodesysMcp
                     targetParent = parentPath ?? (activeAppObj != null ? "Application" : "POUs"),
                     message = $"import_native returned '{importRes}' for '{path}' (conflictsResolved={handler.ConflictCount}, skipped={handler.SkippedCount}).{errSuffix}"
                 };
-            });
+            }, 120000);
         }
 
         private static string XmlEsc(string s)

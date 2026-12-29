@@ -1509,6 +1509,52 @@ namespace CodesysMcpTests
             Assert.AreEqual("Scale.Subscale", decOrdered[0].Key, "Subscale must come before Main scale when new Main scale < current Subscale.");
             Assert.AreEqual("Scale.Main scale", decOrdered[1].Key);
         }
+
+        [TestMethod]
+        public void TestComputeVisuOperationTimeoutMs()
+        {
+            Assert.AreEqual(60000, CodesysOperations.ComputeVisuOperationTimeoutMs(0));
+            Assert.AreEqual(60000, CodesysOperations.ComputeVisuOperationTimeoutMs(-5));
+            Assert.AreEqual(186000, CodesysOperations.ComputeVisuOperationTimeoutMs(84));
+            Assert.AreEqual(300000, CodesysOperations.ComputeVisuOperationTimeoutMs(500));
+        }
+
+        [TestMethod]
+        public void TestFormatVisuNativeExceptionAndFallbackFailureMessage()
+        {
+            Assert.AreEqual("", CodesysOperations.FormatVisuNativeException(null));
+            Assert.AreEqual(
+                "InvalidOperationException: boom",
+                CodesysOperations.FormatVisuNativeException(new InvalidOperationException("boom")));
+            Assert.AreEqual(
+                "NullReferenceException: inner",
+                CodesysOperations.FormatVisuNativeException(
+                    new System.Reflection.TargetInvocationException("outer", new NullReferenceException("inner"))));
+
+            string combined = CodesysOperations.FormatVisuFallbackFailureMessage(
+                "Visu_PlcUnitPanel",
+                "TimeoutException: timed out",
+                new InvalidOperationException("Target container 'POUs' does not implement IScriptObject2.import_native."));
+            Assert.Contains("Visu_PlcUnitPanel", combined);
+            Assert.Contains("TimeoutException: timed out", combined);
+            Assert.Contains("IScriptObject2.import_native", combined);
+
+            string noNative = CodesysOperations.FormatVisuFallbackFailureMessage(
+                "Visu_A",
+                null,
+                new InvalidOperationException("xml fail"));
+            Assert.Contains("Visu_A", noNative);
+            Assert.Contains("xml fail", noNative);
+            Assert.IsFalse(noNative.Contains("Native API failed"));
+
+            string noXml = CodesysOperations.FormatVisuFallbackFailureMessage(
+                "Visu_A",
+                "native fail",
+                null);
+            Assert.Contains("Visu_A", noXml);
+            Assert.Contains("native fail", noXml);
+            Assert.Contains("unknown XML fallback error", noXml);
+        }
     }
 
     public sealed class VisuFrameContractVerifier : MarshalByRefObject

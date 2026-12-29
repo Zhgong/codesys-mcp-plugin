@@ -571,7 +571,10 @@ namespace CodesysMcp
                     string cpDevId = args.ContainsKey("device_id") ? args["device_id"]?.ToString() : null;
                     string cpDevVer = args.ContainsKey("device_version") ? args["device_version"]?.ToString() : null;
                     bool cpClose = !args.ContainsKey("close_existing") || Convert.ToBoolean(args["close_existing"]);
-                    return CodesysOperations.CreateProject(cpPath, cpPreset, cpType, cpDevId, cpDevVer, cpClose);
+                    bool? cpCfgGw = (args.ContainsKey("configure_local_gateway") && args["configure_local_gateway"] != null)
+                        ? (bool?)Convert.ToBoolean(args["configure_local_gateway"])
+                        : null;
+                    return CodesysOperations.CreateProject(cpPath, cpPreset, cpType, cpDevId, cpDevVer, cpClose, cpCfgGw);
 
                 case "close_project":
                     return new { closed = CodesysOperations.CloseProject() };
@@ -1579,6 +1582,25 @@ namespace CodesysMcp
                         ? Convert.ToInt32(args["max_diff_lines"], System.Globalization.CultureInfo.InvariantCulture)
                         : 400;
                     return CodesysOperations.GetProjectChanges(gpcScope, gpcBaseRef, gpcIncludeDiff, gpcMaxLines);
+
+                case "get_device_gateway":
+                    string ggDevName = args.ContainsKey("device_name") ? args["device_name"]?.ToString() : null;
+                    bool ggScan = args.ContainsKey("scan_network") && args["scan_network"] != null && Convert.ToBoolean(args["scan_network"]);
+                    string ggFilter = args.ContainsKey("gateway") ? args["gateway"]?.ToString() : null;
+                    return CodesysOnlineHelper.GetDeviceGateway(ggDevName, ggScan, ggFilter);
+
+                case "set_device_gateway":
+                    string sgDevName = args.ContainsKey("device_name") ? args["device_name"]?.ToString() : null;
+                    string sgGateway = args.ContainsKey("gateway") ? args["gateway"]?.ToString() : null;
+                    string sgIp = args.ContainsKey("ip_address") ? args["ip_address"]?.ToString() : null;
+                    int? sgPort = (args.ContainsKey("port") && args["port"] != null)
+                        ? (int?)Convert.ToInt32(args["port"], System.Globalization.CultureInfo.InvariantCulture)
+                        : null;
+                    string sgAddress = args.ContainsKey("address") ? args["address"]?.ToString() : null;
+                    string sgTargetDevName = args.ContainsKey("target_device_name") ? args["target_device_name"]?.ToString() : null;
+                    bool sgCreateIfMissing = !args.ContainsKey("create_gateway_if_missing") || args["create_gateway_if_missing"] == null || Convert.ToBoolean(args["create_gateway_if_missing"]);
+                    bool sgSave = args.ContainsKey("save") && args["save"] != null && Convert.ToBoolean(args["save"]);
+                    return CodesysOnlineHelper.SetDeviceGateway(sgDevName, sgGateway, sgIp, sgPort, sgAddress, sgTargetDevName, sgCreateIfMissing, sgSave);
 
                 case "reload_plugin":
                 case "hot_reload_dll":

@@ -672,11 +672,32 @@ namespace CodesysMcp
             return false;
         }
 
+        public static bool IsGatewayNotConfiguredMessage(string message)
+        {
+            if (string.IsNullOrWhiteSpace(message)) return false;
+
+            string[] patterns =
+            {
+                "Gateway not configured properly",
+                "No gateway configured",
+                "网关未正确配置",
+                "Gateway ist nicht richtig konfiguriert"
+            };
+
+            foreach (var p in patterns)
+            {
+                if (message.IndexOf(p, StringComparison.OrdinalIgnoreCase) >= 0)
+                    return true;
+            }
+            return false;
+        }
+
         public static bool ShouldAttemptSessionRebuildFallback(int optionVal, string errorMessage)
         {
             if (optionVal == 3) return false;
             if (string.IsNullOrWhiteSpace(errorMessage)) return false;
             if (IsAuthenticationFailureMessage(errorMessage)) return false;
+            if (IsGatewayNotConfiguredMessage(errorMessage)) return false;
             return errorMessage.IndexOf("Login failed", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
@@ -718,6 +739,10 @@ namespace CodesysMcp
                   .Append("', passwordSet=")
                   .Append(hasPassword ? "true" : "false")
                   .Append("). Skipped UI-native rawApp.Login fallback to avoid blocking modal dialogs. Retry with explicit plc_login(username=\"...\", password=\"...\") or set CODESYS_DEVICE_USER / CODESYS_DEVICE_PASSWORD environment variables.");
+            }
+            else if (IsGatewayNotConfiguredMessage(baseErr))
+            {
+                sb.Append("\n[GatewayHint] Active communication path / gateway is not configured on this project's Device node. Call set_device_gateway(ip_address=\"127.0.0.1\") (or get_device_gateway(scan_network=true) to inspect available gateways and devices), then retry plc_login(mode=\"download\", ensure_running=true).");
             }
             else if (IsConnectionUnavailableMessage(baseErr))
             {

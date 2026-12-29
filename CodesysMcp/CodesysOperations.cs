@@ -104,6 +104,10 @@ namespace CodesysMcp
         public string deviceId { get; set; }
         public string deviceVersion { get; set; }
         public string activeApplication { get; set; }
+        public bool gatewayConfigured { get; set; }
+        public string gatewayName { get; set; }
+        public string gatewayAddress { get; set; }
+        public string gatewayWarning { get; set; }
         public string message { get; set; }
     }
 
@@ -424,7 +428,7 @@ namespace CodesysMcp
 
         private const string DeviceObjectTypeGuid = "225bfe47-7336-4dbc-9419-4105a7c831fa";
 
-        private static object FindRootDeviceObject()
+        internal static object FindRootDeviceObject()
         {
             var proj = CodesysContext.PrimaryProject;
             if (proj == null) return null;
@@ -468,7 +472,8 @@ namespace CodesysMcp
             int? deviceType = null,
             string deviceId = null,
             string deviceVersion = null,
-            bool closeExisting = true)
+            bool closeExisting = true,
+            bool? configureLocalGateway = null)
         {
             if (string.IsNullOrWhiteSpace(projectPath))
                 throw new ArgumentException("Parameter 'path' is required.");
@@ -509,6 +514,15 @@ namespace CodesysMcp
 
                 CodesysContext.LogToIde($"[CreateProject] Opening template ({templatePath ?? "Projects.create"}) -> {targetPath}");
                 var target = ResolveDevicePreset(devicePreset, deviceType, deviceId, deviceVersion, env.ideVersion);
+                bool gatewayConfigured = false;
+                string gatewayName = null;
+                string gatewayAddress = null;
+                string gatewayWarning = null;
+                string normalizedPreset = (devicePreset ?? "control_win_x64").Trim().ToLowerInvariant();
+                bool shouldConfigureGateway = configureLocalGateway ??
+                    (!deviceType.HasValue && string.IsNullOrWhiteSpace(deviceId) &&
+                     (normalizedPreset == "control_win_x64" || normalizedPreset == "control_win_x86"));
+
                 using (new DeviceLogonWatchdog(DeviceLogonWatchdog.GetCurrentThreadId(), null, null, confirmGenericPrompts: true))
                 {
                     if (templatePath != null)
@@ -566,6 +580,24 @@ namespace CodesysMcp
                         }
                     }
 
+                    if (shouldConfigureGateway)
+                    {
+                        var gwDevObj = devObj ?? FindRootDeviceObject();
+                        gatewayConfigured = CodesysOnlineHelper.TryConfigureLocalGatewayOnDevice(
+                            gwDevObj,
+                            out gatewayName,
+                            out gatewayAddress,
+                            out gatewayWarning);
+                        if (gatewayConfigured)
+                        {
+                            CodesysContext.LogToIde($"[CreateProject] Bound local gateway '{gatewayName}' (address='{gatewayAddress}').");
+                        }
+                        else if (!string.IsNullOrWhiteSpace(gatewayWarning))
+                        {
+                            CodesysContext.LogToIde($"[CreateProject] Local gateway auto-binding skipped: {gatewayWarning}");
+                        }
+                    }
+
                     var proj = CodesysContext.PrimaryProject;
                     if (proj != null)
                     {
@@ -618,7 +650,12 @@ namespace CodesysMcp
                     deviceId = target.deviceId,
                     deviceVersion = target.deviceVersion,
                     activeApplication = info?.activeApplication,
-                    message = $"Created project '{targetPath}' with device '{target.label}' (type={target.deviceType}, id='{target.deviceId}', version='{target.deviceVersion}')."
+                    gatewayConfigured = gatewayConfigured,
+                    gatewayName = gatewayName,
+                    gatewayAddress = gatewayAddress,
+                    gatewayWarning = gatewayWarning,
+                    message = $"Created project '{targetPath}' with device '{target.label}' (type={target.deviceType}, id='{target.deviceId}', version='{target.deviceVersion}')" +
+                              (gatewayConfigured ? $", gateway='{gatewayName}' (address='{gatewayAddress}')." : ".")
                 };
             }, 120000);
         }

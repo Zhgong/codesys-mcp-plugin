@@ -70,6 +70,7 @@
     <Compile Include="CodesysEditorBufferHelper.cs" />
     <Compile Include="CodesysIdeUiHelper.cs" />
     <Compile Include="CodesysOnlineHelper.cs" />
+    <Compile Include="CodesysOnlineHelper.Gateway.cs" />
     <Compile Include="CodesysOnlineHelper.Variables.cs" />
     <Compile Include="CodesysOperations.cs" />
     <Compile Include="CodesysOperations.Compiler.cs" />
