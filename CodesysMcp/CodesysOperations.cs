@@ -1015,9 +1015,15 @@ namespace CodesysMcp
             return CodesysOnlineHelper.ReadArray(arrayName, startIndex, count);
         }
 
-        public static ReadStructResult ReadStruct(string structName, List<string> memberNames = null)
+        public static ReadStructResult ReadStruct(
+            string structName,
+            List<string> memberNames = null,
+            bool recursive = true,
+            int maxDepth = 6,
+            int maxElements = 500,
+            int maxArrayLength = 64)
         {
-            return CodesysOnlineHelper.ReadStruct(structName, memberNames);
+            return CodesysOnlineHelper.ReadStruct(structName, memberNames, recursive, maxDepth, maxElements, maxArrayLength);
         }
 
         public static List<string> GetDutMembers(string dutName)
@@ -1234,6 +1240,22 @@ namespace CodesysMcp
         {
             return WebVisuScreenshotHelper.CaptureWebVisuScreenshot(
                 url, outputPath, width, height, timeoutMs, settleMs, clipRoot, browserPath);
+        }
+
+        public static WebVisuInteractResult InteractWebVisu(
+            string url = null,
+            IList<WebVisuActionSpec> actions = null,
+            string visuName = null,
+            int? logicalWidth = null,
+            int? logicalHeight = null,
+            int width = WebVisuScreenshotHelper.DefaultWidth,
+            int height = WebVisuScreenshotHelper.DefaultHeight,
+            int timeoutMs = WebVisuScreenshotHelper.DefaultTimeoutMs,
+            int settleMs = WebVisuScreenshotHelper.DefaultSettleMs,
+            string browserPath = null)
+        {
+            return WebVisuInteractionHelper.InteractWebVisu(
+                url, actions, visuName, logicalWidth, logicalHeight, width, height, timeoutMs, settleMs, browserPath);
         }
 
         public static TraceControlResult ControlTrace(

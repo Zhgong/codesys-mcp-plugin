@@ -58,6 +58,7 @@ namespace CodesysMcp
         public List<VisuBindingItem> bindings { get; set; } = new List<VisuBindingItem>();
         public List<string> staticTexts { get; set; } = new List<string>();
         public string interfaceDeclaration { get; set; }
+        public VisuLayoutLintReport layoutLint { get; set; }
         public string message { get; set; }
     }
 
@@ -129,6 +130,7 @@ namespace CodesysMcp
         public List<string> warnings { get; set; } = new List<string>();
         public List<string> hints { get; set; } = new List<string>();
         public string interfaceDeclaration { get; set; }
+        public VisuLayoutLintReport layoutLint { get; set; }
         public string message { get; set; }
     }
 
@@ -199,6 +201,7 @@ namespace CodesysMcp
         public List<string> warnings { get; set; } = new List<string>();
         public List<string> hints { get; set; } = new List<string>();
         public string interfaceDeclaration { get; set; }
+        public VisuLayoutLintReport layoutLint { get; set; }
         public string message { get; set; }
     }
 
@@ -314,7 +317,7 @@ namespace CodesysMcp
             return Regex.IsMatch(s, @"[A-Za-z_]");
         }
 
-        public static VisuInspectResult ParseVisuExportXml(string xmlContent, string visuName = null, string xmlPath = null)
+        public static VisuInspectResult ParseVisuExportXml(string xmlContent, string visuName = null, string xmlPath = null, VisuLayoutLintOptions lintOptions = null)
         {
             var result = new VisuInspectResult
             {
@@ -504,6 +507,19 @@ namespace CodesysMcp
 
             result.uniqueVariables = uniqueVars.OrderBy(v => v, StringComparer.OrdinalIgnoreCase).ToList();
             result.bindingCount = result.bindings.Count;
+            if (lintOptions != null && lintOptions.enabled)
+            {
+                var geomElements = ExtractVisuGeometryFromXml(doc, out int? xmlW, out int? xmlH);
+                var effectiveOpts = new VisuLayoutLintOptions
+                {
+                    enabled = true,
+                    canvasWidth = lintOptions.canvasWidth ?? xmlW,
+                    canvasHeight = lintOptions.canvasHeight ?? xmlH,
+                    reservedZones = lintOptions.reservedZones,
+                    includeDemoWatermarkZone = lintOptions.includeDemoWatermarkZone
+                };
+                result.layoutLint = LintVisuLayout(geomElements, effectiveOpts);
+            }
             result.success = true;
             result.message = $"Parsed {result.elementCount} element(s), {result.bindingCount} binding(s) ({result.uniqueVariables.Count} unique variable expression(s)) and {result.staticTexts.Count} text(s).";
             return result;
@@ -755,7 +771,7 @@ namespace CodesysMcp
             }, 120000);
         }
 
-        public static VisuInspectResult InspectVisuBindings(string visuName = null, string xmlPath = null)
+        public static VisuInspectResult InspectVisuBindings(string visuName = null, string xmlPath = null, VisuLayoutLintOptions lintOptions = null)
         {
             if (!string.IsNullOrWhiteSpace(xmlPath))
             {
@@ -763,7 +779,7 @@ namespace CodesysMcp
                 if (!File.Exists(path))
                     throw new FileNotFoundException("Visu XML file not found: " + path);
                 string xml = File.ReadAllText(path, Encoding.UTF8);
-                return ParseVisuExportXml(xml, visuName ?? Path.GetFileNameWithoutExtension(path), path);
+                return ParseVisuExportXml(xml, visuName ?? Path.GetFileNameWithoutExtension(path), path, lintOptions);
             }
 
             if (string.IsNullOrWhiteSpace(visuName))
@@ -773,7 +789,7 @@ namespace CodesysMcp
             try
             {
                 string xml = File.ReadAllText(exportRes.path, Encoding.UTF8);
-                return ParseVisuExportXml(xml, visuName.Trim(), exportRes.path);
+                return ParseVisuExportXml(xml, visuName.Trim(), exportRes.path, lintOptions);
             }
             finally
             {

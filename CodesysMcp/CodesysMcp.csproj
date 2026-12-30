@@ -73,6 +73,7 @@
     <Compile Include="CodesysIdeUiHelper.cs" />
     <Compile Include="CodesysOnlineHelper.cs" />
     <Compile Include="CodesysOnlineHelper.Gateway.cs" />
+    <Compile Include="CodesysOnlineHelper.ReadStruct.cs" />
     <Compile Include="CodesysOnlineHelper.Variables.cs" />
     <Compile Include="CodesysOperations.cs" />
     <Compile Include="CodesysOperations.Archive.cs" />
@@ -88,6 +89,7 @@
     <Compile Include="CodesysOperations.Visu.Controls.cs" />
     <Compile Include="CodesysOperations.Visu.Core.cs" />
     <Compile Include="CodesysOperations.Visu.Edit.cs" />
+    <Compile Include="CodesysOperations.Visu.Lint.cs" />
     <Compile Include="CodesysOperations.Visu.Managers.cs" />
     <Compile Include="DeviceLogonWatchdog.cs" />
     <Compile Include="DiffHelper.cs" />
@@ -103,6 +105,7 @@
     <Compile Include="ServerBootstrap.cs" />
     <Compile Include="SourceMirrorHelper.cs" />
     <Compile Include="UpdateCheckHelper.cs" />
+    <Compile Include="WebVisuInteractionHelper.cs" />
     <Compile Include="WebVisuScreenshotHelper.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
   </ItemGroup>

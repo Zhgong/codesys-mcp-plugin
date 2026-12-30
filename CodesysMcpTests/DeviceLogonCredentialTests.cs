@@ -77,6 +77,39 @@ namespace CodesysMcpTests
         }
 
         [TestMethod]
+        public void TestResolveDeviceCredentials_PartialExplicitFallsBackPerField()
+        {
+            string origUser = Environment.GetEnvironmentVariable("CODESYS_DEVICE_USER");
+            string origPass = Environment.GetEnvironmentVariable("CODESYS_DEVICE_PASSWORD");
+
+            try
+            {
+                Environment.SetEnvironmentVariable("CODESYS_DEVICE_USER", "env_user");
+                Environment.SetEnvironmentVariable("CODESYS_DEVICE_PASSWORD", "env_secret");
+
+                var userOnly = CodesysOnlineHelper.ResolveDeviceCredentials("explicit_user", null);
+                Assert.AreEqual("explicit_user", userOnly.Username);
+                Assert.AreEqual("env_secret", userOnly.Password);
+                Assert.AreEqual("Explicit", userOnly.Source);
+
+                var passOnly = CodesysOnlineHelper.ResolveDeviceCredentials(null, "explicit_pass");
+                Assert.AreEqual("env_user", passOnly.Username);
+                Assert.AreEqual("explicit_pass", passOnly.Password);
+                Assert.AreEqual("Explicit", passOnly.Source);
+
+                var explicitEmptyPass = CodesysOnlineHelper.ResolveDeviceCredentials("explicit_user", "");
+                Assert.AreEqual("explicit_user", explicitEmptyPass.Username);
+                Assert.AreEqual(string.Empty, explicitEmptyPass.Password, "Explicit empty password must override env var.");
+                Assert.AreEqual("Explicit", explicitEmptyPass.Source);
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable("CODESYS_DEVICE_USER", origUser);
+                Environment.SetEnvironmentVariable("CODESYS_DEVICE_PASSWORD", origPass);
+            }
+        }
+
+        [TestMethod]
         public void TestWatchdogMatchesDeviceLogonDialog()
         {
             Assert.IsTrue(DeviceLogonWatchdog.IsDeviceLogonTitle("Device User Logon"));

@@ -752,16 +752,39 @@ namespace CodesysMcp
             List<VisuControlSpec> controls = null,
             string parentPath = null,
             bool overwrite = true,
-            string interfaceDeclaration = null)
+            string interfaceDeclaration = null,
+            VisuLayoutLintOptions lintOptions = null)
         {
             if (string.IsNullOrWhiteSpace(visuName))
                 throw new ArgumentException("Parameter 'visu_name' is required.");
 
             string cleanName = visuName.Trim();
+            VisuLayoutLintReport lintReport = null;
+            if (lintOptions != null && lintOptions.enabled)
+            {
+                var effOpts = new VisuLayoutLintOptions
+                {
+                    enabled = true,
+                    canvasWidth = lintOptions.canvasWidth ?? width,
+                    canvasHeight = lintOptions.canvasHeight ?? height,
+                    reservedZones = lintOptions.reservedZones,
+                    includeDemoWatermarkZone = lintOptions.includeDemoWatermarkZone
+                };
+                lintReport = LintVisuLayout(ConvertControlsToElementInfos(controls), effOpts);
+            }
+
             string fallbackReason;
             var nativeRes = TryCreateVisualizationNative(cleanName, width, height, controls, parentPath, overwrite, interfaceDeclaration, out fallbackReason);
             if (nativeRes != null)
             {
+                if (lintReport != null)
+                {
+                    nativeRes.layoutLint = lintReport;
+                    if (lintReport.totalIssues > 0)
+                    {
+                        nativeRes.warnings.Add($"Layout lint found {lintReport.totalIssues} issue(s): {lintReport.outOfBoundsCount} out-of-bounds, {lintReport.overlapCount} overlap(s), {lintReport.reservedZoneCount} reserved-zone collision(s).");
+                    }
+                }
                 return nativeRes;
             }
 
@@ -807,6 +830,11 @@ namespace CodesysMcp
             else
                 msg = imp.message;
 
+            if (lintReport != null && lintReport.totalIssues > 0)
+            {
+                warnings.Add($"Layout lint found {lintReport.totalIssues} issue(s): {lintReport.outOfBoundsCount} out-of-bounds, {lintReport.overlapCount} overlap(s), {lintReport.reservedZoneCount} reserved-zone collision(s).");
+            }
+
             return new VisuCreateResult
             {
                 success = effectiveSuccess,
@@ -818,6 +846,7 @@ namespace CodesysMcp
                 xmlPath = tempPath,
                 warnings = warnings,
                 hints = hints,
+                layoutLint = lintReport,
                 message = msg
             };
         }
@@ -825,7 +854,8 @@ namespace CodesysMcp
         public static VisuEditResult EditVisualization(
             string visuName,
             List<VisuElementPatch> operations = null,
-            string interfaceDeclaration = null)
+            string interfaceDeclaration = null,
+            VisuLayoutLintOptions lintOptions = null)
         {
             if (string.IsNullOrWhiteSpace(visuName))
                 throw new ArgumentException("Parameter 'visu_name' is required.");
@@ -912,6 +942,15 @@ namespace CodesysMcp
                 {
                     var roHints = new List<string>();
                     AnalyzeVisuPreventiveDiagnostics(ReadLiveVisuDiagnosticSnapshots(elemListObj), warnings, roHints);
+                    VisuLayoutLintReport roLint = null;
+                    if (lintOptions != null && lintOptions.enabled)
+                    {
+                        roLint = LintVisuLayout(beforeList, lintOptions);
+                        if (roLint.totalIssues > 0)
+                        {
+                            warnings.Add($"Layout lint found {roLint.totalIssues} issue(s): {roLint.outOfBoundsCount} out-of-bounds, {roLint.overlapCount} overlap(s), {roLint.reservedZoneCount} reserved-zone collision(s).");
+                        }
+                    }
                     return new VisuEditResult
                     {
                         success = true,
@@ -922,6 +961,7 @@ namespace CodesysMcp
                         warnings = warnings,
                         hints = roHints,
                         interfaceDeclaration = TryReadVisuInterfaceDeclaration(visuExt),
+                        layoutLint = roLint,
                         message = $"Read-only inventory of Visualization '{cleanName}': {beforeList.Count} element(s)" +
                                   (warnings.Count > 0 ? $" ({warnings.Count} warning(s))." : ".")
                     };
@@ -1267,6 +1307,15 @@ namespace CodesysMcp
                 var afterList = ReadAllVisuElements(elemListObj);
                 var editHints = new List<string>();
                 AnalyzeVisuPreventiveDiagnostics(ReadLiveVisuDiagnosticSnapshots(elemListObj, appliedPropsById), warnings, editHints);
+                VisuLayoutLintReport editLint = null;
+                if (lintOptions != null && lintOptions.enabled)
+                {
+                    editLint = LintVisuLayout(afterList, lintOptions);
+                    if (editLint.totalIssues > 0)
+                    {
+                        warnings.Add($"Layout lint found {editLint.totalIssues} issue(s): {editLint.outOfBoundsCount} out-of-bounds, {editLint.overlapCount} overlap(s), {editLint.reservedZoneCount} reserved-zone collision(s).");
+                    }
+                }
                 return new VisuEditResult
                 {
                     success = true,
@@ -1280,6 +1329,7 @@ namespace CodesysMcp
                     warnings = warnings,
                     hints = editHints,
                     interfaceDeclaration = TryReadVisuInterfaceDeclaration(visuExt),
+                    layoutLint = editLint,
                     message = $"Edited Visualization '{cleanName}': +{added} ~{updated} -{deleted} (elements {beforeList.Count} -> {afterList.Count})" +
                               (warnings.Count > 0 ? $" ({warnings.Count} warning(s))." : ".")
                 };
