@@ -127,7 +127,7 @@ namespace CodesysMcp
   };
 })()";
 
-        private const string RootClipJs = @"
+        internal const string RootClipJs = @"
 (() => {
   const el = document.getElementById('cdsRoot') || document.querySelector('canvas');
   if (!el) return null;
@@ -538,7 +538,7 @@ namespace CodesysMcp
             }
         }
 
-        private static bool HasValidPngHeader(byte[] bytes)
+        internal static bool HasValidPngHeader(byte[] bytes)
         {
             if (bytes == null || bytes.Length < PngMagic.Length) return false;
             for (int i = 0; i < PngMagic.Length; i++)
@@ -548,7 +548,7 @@ namespace CodesysMcp
             return true;
         }
 
-        private static int PickFreeLoopbackPort()
+        internal static int PickFreeLoopbackPort()
         {
             var listener = new TcpListener(IPAddress.Loopback, 0);
             listener.Start();
@@ -557,7 +557,7 @@ namespace CodesysMcp
             return port;
         }
 
-        private static string WaitForDebugWebSocketUrl(int port, int timeoutMs, JavaScriptSerializer json)
+        internal static string WaitForDebugWebSocketUrl(int port, int timeoutMs, JavaScriptSerializer json)
         {
             string listUrl = $"http://127.0.0.1:{port}/json/list";
             var sw = Stopwatch.StartNew();
@@ -596,7 +596,7 @@ namespace CodesysMcp
             return null;
         }
 
-        private static Dictionary<string, object> SendCdpCommand(
+        internal static Dictionary<string, object> SendCdpCommand(
             ClientWebSocket ws,
             int id,
             string method,
@@ -661,7 +661,7 @@ namespace CodesysMcp
             }
         }
 
-        private static CanvasSampleMetrics EvaluateCanvasSample(ClientWebSocket ws, ref int nextId, JavaScriptSerializer json)
+        internal static CanvasSampleMetrics EvaluateCanvasSample(ClientWebSocket ws, ref int nextId, JavaScriptSerializer json)
         {
             var resp = SendCdpCommand(ws, nextId++, "Runtime.evaluate", new Dictionary<string, object>
             {
@@ -686,7 +686,7 @@ namespace CodesysMcp
             return metrics;
         }
 
-        private static bool TryGetNestedDict(Dictionary<string, object> parent, string key, out Dictionary<string, object> child)
+        internal static bool TryGetNestedDict(Dictionary<string, object> parent, string key, out Dictionary<string, object> child)
         {
             child = null;
             if (parent != null && parent.TryGetValue(key, out object val) && val is Dictionary<string, object> dict)
@@ -697,7 +697,7 @@ namespace CodesysMcp
             return false;
         }
 
-        private static void TryDeleteDirectory(string path)
+        internal static void TryDeleteDirectory(string path)
         {
             if (string.IsNullOrEmpty(path)) return;
             for (int i = 0; i < 3; i++)

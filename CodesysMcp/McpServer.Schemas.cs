@@ -65,6 +65,7 @@ namespace CodesysMcp
             "import_visu_xml",
             "create_visualization",
             "edit_visualization",
+            "interact_webvisu",
             "uninstall_library",
             "remove_library",
             "remove_device",
@@ -670,8 +671,8 @@ namespace CodesysMcp
                             mode = new { type = "string", description = "Login mode: 'try_online_change' (default, safe hot-update), 'download' / 'never' (full download/stop), 'force_online_change', or 'login_only' / 'keep' (monitor only)", @enum = new[] { "try_online_change", "download", "force_online_change", "login_only" } },
                             delete_foreign_apps = new { type = "boolean", description = "If true (default), automatically replaces conflicting applications on the PLC without modal confirmation dialogs." },
                             app_name = new { type = "string", description = "Optional target application name." },
-                            username = new { type = "string", description = "Optional PLC Device User Logon username (calls online.set_default_credentials to avoid Device User Logon modal popup)." },
-                            password = new { type = "string", description = "Optional PLC Device User Logon password." },
+                            username = new { type = "string", description = "Optional PLC Device User Logon username (calls online.set_default_credentials to avoid Device User Logon modal popup). Falls back to CODESYS_DEVICE_USER from CLI client or IDE environment when omitted; explicit arguments always override." },
+                            password = new { type = "string", description = "Optional PLC Device User Logon password. Falls back to CODESYS_DEVICE_PASSWORD from CLI client or IDE environment when omitted; explicit arguments (including empty string) always override." },
                             ensure_running = new { type = "boolean", description = "If true, automatically starts the PLC application (RUN) if it is stopped after login." },
                             auto_recover_exception = new { type = "boolean", description = "If true, automatically performs a full download recovery if the PLC is in an IEC Exception state." }
                         }
@@ -855,14 +856,18 @@ namespace CodesysMcp
                 new
                 {
                     name = "read_struct",
-                    description = "Read all members of a PLC STRUCT instance, either via direct tuple parsing or automatic DUT member discovery.",
+                    description = "Recursively read a PLC STRUCT, nested DUT, or ARRAY snapshot into structured nested JSON in batched round-trips, with configurable depth/element/array caps and truncation metadata.",
                     inputSchema = new
                     {
                         type = "object",
                         properties = new
                         {
-                            struct_name = new { type = "string", description = "Base variable path of the struct instance (e.g. 'PLC_PRG.PressRecipe')" },
-                            members = new { type = "array", items = new { type = "string" }, description = "Optional explicit list of member names. If omitted, members are automatically discovered from project DUT definitions." }
+                            struct_name = new { type = "string", description = "Base variable path of the struct or array instance (e.g. 'PRG_UnitTestRunner.stSummary' or 'PLC_PRG.PressRecipe')" },
+                            members = new { type = "array", items = new { type = "string" }, description = "Optional explicit list of top-level member names to include. If omitted, members are automatically discovered from the compiler LanguageModel or project DUT definitions." },
+                            recursive = new { type = "boolean", description = "When true (default), recursively expand nested STRUCT and ARRAY members into nested JSON. When false, read only top-level members." },
+                            max_depth = new { type = "integer", description = "Maximum recursion depth for nested structs/arrays (default 6, clamped to 1..16)." },
+                            max_elements = new { type = "integer", description = "Maximum total leaf scalar variables read across the snapshot (default 500, clamped to 1..2000)." },
+                            max_array_length = new { type = "integer", description = "Maximum elements expanded per array dimension (default 64, clamped to 1..1000)." }
                         },
                         required = new[] { "struct_name" }
                     }
@@ -1087,7 +1092,12 @@ new
                         properties = new
                         {
                             visu_name = new { type = "string", description = "Visualization object name to export and inspect (optional if xml_path is provided)" },
-                            xml_path = new { type = "string", description = "Path to an already exported native Visu XML file (works offline)" }
+                            xml_path = new { type = "string", description = "Path to an already exported native Visu XML file (works offline)" },
+                            lint = new { type = "boolean", description = "When true, run static layout lint (out-of-bounds, overlaps, reserved zones) and return structured layoutLint report" },
+                            canvas_width = new { type = "integer", description = "Optional lint canvas width override (defaults to XML SizeX or 1024)" },
+                            canvas_height = new { type = "integer", description = "Optional lint canvas height override (defaults to XML SizeY or 680)" },
+                            include_demo_watermark_zone = new { type = "boolean", description = "When true, include the top-right SoftPLC Demo mode watermark reserved zone (220x48)" },
+                            reserved_zones = new { type = "array", description = "Optional list of reserved zone rectangles ({ name, x, y, width, height }) or 'softplc_demo_watermark'", items = new { type = "object" } }
                         }
                     }
                 },
@@ -1122,6 +1132,11 @@ new
                             parent = new { type = "string", description = "Optional target container name/path (defaults to active Application, or POUs root in a .library project; e.g. 'POUs/04_Visu')" },
                             overwrite = new { type = "boolean", description = "Overwrite existing Visualization with same name (default: true)" },
                             interface_declaration = new { type = "string", description = "Optional IEC Visualization Interface declaration (VAR_IN_OUT / VAR_INPUT ... END_VAR) for reusable parameterized Frames" },
+                            lint = new { type = "boolean", description = "When true, run static layout lint (out-of-bounds, overlaps, reserved zones) and return structured layoutLint report" },
+                            canvas_width = new { type = "integer", description = "Optional lint canvas width override (defaults to width parameter)" },
+                            canvas_height = new { type = "integer", description = "Optional lint canvas height override (defaults to height parameter)" },
+                            include_demo_watermark_zone = new { type = "boolean", description = "When true, include the top-right SoftPLC Demo mode watermark reserved zone (220x48)" },
+                            reserved_zones = new { type = "array", description = "Optional list of reserved zone rectangles ({ name, x, y, width, height }) or 'softplc_demo_watermark'", items = new { type = "object" } },
                             controls = new
                             {
                                 type = "array",
@@ -1180,6 +1195,11 @@ new
                         {
                             visu_name = new { type = "string", description = "Name of the existing Visualization object to inspect or edit" },
                             interface_declaration = new { type = "string", description = "Optional IEC Visualization Interface declaration (VAR_IN_OUT / VAR_INPUT ... END_VAR) to update on this Visualization" },
+                            lint = new { type = "boolean", description = "When true, run static layout lint (out-of-bounds, overlaps, reserved zones) and return structured layoutLint report" },
+                            canvas_width = new { type = "integer", description = "Optional lint canvas width override (defaults to 1024)" },
+                            canvas_height = new { type = "integer", description = "Optional lint canvas height override (defaults to 680)" },
+                            include_demo_watermark_zone = new { type = "boolean", description = "When true, include the top-right SoftPLC Demo mode watermark reserved zone (220x48)" },
+                            reserved_zones = new { type = "array", description = "Optional list of reserved zone rectangles ({ name, x, y, width, height }) or 'softplc_demo_watermark'", items = new { type = "object" } },
                             operations = new
                             {
                                 type = "array",
@@ -1267,6 +1287,56 @@ new
                             clip_root = new { type = "boolean", description = "Optional: clip screenshot to #cdsRoot / primary canvas (default: false)." },
                             browser_path = new { type = "string", description = "Optional explicit path to msedge.exe or chrome.exe (defaults to auto-detection via CODESYS_WEBVISU_BROWSER / CHROME_BIN / EDGE_BIN / standard paths / PATH)." }
                         }
+                    }
+                },
+                new
+                {
+                    name = "interact_webvisu",
+                    description = "Execute a sequence of WebVisu interactions via headless Edge/Chrome CDP with automatic #cdsRoot isotropic scaling: click by logical coordinates (click_logical), click by visualization element id/name/text (click_element), wait_ms, and screenshot.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            url = new { type = "string", description = "Optional WebVisu URL (default: 'http://localhost:8080/webvisu.htm')." },
+                            visu_name = new { type = "string", description = "Optional default Visualization name used to resolve click_element selectors." },
+                            logical_width = new { type = "integer", description = "Optional logical canvas width override (defaults to Visualization SizeX or 1024)." },
+                            logical_height = new { type = "integer", description = "Optional logical canvas height override (defaults to Visualization SizeY or 680)." },
+                            width = new { type = "integer", description = "Optional viewport width in px (320-3840, default: 1024)." },
+                            height = new { type = "integer", description = "Optional viewport height in px (240-2160, default: 768)." },
+                            timeout_ms = new { type = "integer", description = "Optional max wait time in ms for WebVisu canvas rendering (1000-60000, default: 15000)." },
+                            settle_ms = new { type = "integer", description = "Optional extra settle time in ms after canvas becomes ready (0-10000, default: 500)." },
+                            browser_path = new { type = "string", description = "Optional explicit path to msedge.exe or chrome.exe." },
+                            actions = new
+                            {
+                                type = "array",
+                                description = "Ordered pipeline of actions: click_logical ({x, y}), click_element ({element_id|element_name|element_text, visu_name?, xml_path?, offset_x?, offset_y?}), wait_ms ({ms}), screenshot ({output_path?, clip_root?}).",
+                                items = new
+                                {
+                                    type = "object",
+                                    properties = new
+                                    {
+                                        type = new { type = "string", description = "Action type: 'click_logical', 'click_element', 'wait_ms', or 'screenshot'." },
+                                        x = new { type = "number", description = "Logical X coordinate for click_logical." },
+                                        y = new { type = "number", description = "Logical Y coordinate for click_logical." },
+                                        visu_name = new { type = "string", description = "Optional per-step Visualization name for click_element." },
+                                        xml_path = new { type = "string", description = "Optional exported Visu XML path for offline element lookup." },
+                                        element_id = new { type = "integer", description = "Target element id for click_element." },
+                                        element_name = new { type = "string", description = "Target element instance name for click_element." },
+                                        element_text = new { type = "string", description = "Target element label/button text for click_element." },
+                                        offset_x = new { type = "number", description = "Optional X offset from element center in logical px." },
+                                        offset_y = new { type = "number", description = "Optional Y offset from element center in logical px." },
+                                        hold_ms = new { type = "integer", description = "Mouse press hold duration in ms (default: 80)." },
+                                        button = new { type = "string", description = "Mouse button: 'left' (default), 'right', or 'middle'." },
+                                        ms = new { type = "integer", description = "Wait duration in ms for wait_ms (0-30000, default: 300)." },
+                                        output_path = new { type = "string", description = "Optional PNG output path for screenshot." },
+                                        clip_root = new { type = "boolean", description = "Optional: clip screenshot to #cdsRoot." }
+                                    },
+                                    required = new[] { "type" }
+                                }
+                            }
+                        },
+                        required = new[] { "actions" }
                     }
                 },
                 new

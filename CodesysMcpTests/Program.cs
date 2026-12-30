@@ -143,7 +143,10 @@ namespace CodesysMcpTests
                 typeof(ProjectChangesTests),
                 typeof(ProjectArchiveTests),
                 typeof(ProjectLockTests),
-                typeof(LibraryDownloadTests)
+                typeof(LibraryDownloadTests),
+                typeof(ReadStructRecursiveTests),
+                typeof(VisuLayoutLintTests),
+                typeof(WebVisuInteractionTests)
             };
 
             int passed = 0;

@@ -10,8 +10,8 @@ using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 
 [assembly: AssemblyTitle("CodesysMcpCli")]
-[assembly: AssemblyVersion("1.19.0.0")]
-[assembly: AssemblyFileVersion("1.19.0.0")]
+[assembly: AssemblyVersion("1.20.0.0")]
+[assembly: AssemblyFileVersion("1.20.0.0")]
 
 namespace CodesysMcpCli
 {
@@ -358,6 +358,74 @@ namespace CodesysMcpCli
             return 0;
         }
 
+        public static string InjectPlcLoginEnvCredentials(string inputLine, Func<string, string> getEnv = null)
+        {
+            if (string.IsNullOrWhiteSpace(inputLine) || inputLine.IndexOf("plc_login", StringComparison.Ordinal) < 0)
+            {
+                return inputLine;
+            }
+
+            Dictionary<string, object> req;
+            var serializer = new JavaScriptSerializer();
+            try
+            {
+                req = serializer.Deserialize<Dictionary<string, object>>(inputLine);
+            }
+            catch
+            {
+                return inputLine;
+            }
+
+            if (req == null || !req.ContainsKey("method") || !string.Equals(req["method"]?.ToString(), "tools/call", StringComparison.Ordinal))
+            {
+                return inputLine;
+            }
+            if (!req.ContainsKey("params") || !(req["params"] is Dictionary<string, object> prms))
+            {
+                return inputLine;
+            }
+            if (!prms.ContainsKey("name") || !string.Equals(prms["name"]?.ToString(), "plc_login", StringComparison.Ordinal))
+            {
+                return inputLine;
+            }
+
+            Func<string, string> env = getEnv ?? Environment.GetEnvironmentVariable;
+            string envUser = env("CODESYS_DEVICE_USER");
+            string envPass = env("CODESYS_DEVICE_PASSWORD");
+            if (string.IsNullOrEmpty(envUser) && string.IsNullOrEmpty(envPass))
+            {
+                return inputLine;
+            }
+
+            Dictionary<string, object> args;
+            if (prms.ContainsKey("arguments") && prms["arguments"] is Dictionary<string, object> existingArgs)
+            {
+                args = existingArgs;
+            }
+            else
+            {
+                args = new Dictionary<string, object>();
+                prms["arguments"] = args;
+            }
+
+            bool mutated = false;
+            bool hasExplicitUser = args.ContainsKey("username") && args["username"] != null && !string.IsNullOrEmpty(args["username"].ToString());
+            if (!hasExplicitUser && !string.IsNullOrEmpty(envUser))
+            {
+                args["username"] = envUser;
+                mutated = true;
+            }
+
+            bool hasExplicitPass = args.ContainsKey("password") && args["password"] != null;
+            if (!hasExplicitPass && !string.IsNullOrEmpty(envPass))
+            {
+                args["password"] = envPass;
+                mutated = true;
+            }
+
+            return mutated ? serializer.Serialize(req) : inputLine;
+        }
+
         private sealed class PipeBridgeSession : IDisposable
         {
             private string _pipeName;
@@ -438,7 +506,8 @@ namespace CodesysMcpCli
                             TrackPendingRequest(requestIdToken);
                         }
 
-                        if (!ForwardRequestWithReconnectWait(inputLine, requestIdToken))
+                        string outgoingLine = InjectPlcLoginEnvCredentials(inputLine);
+                        if (!ForwardRequestWithReconnectWait(outgoingLine, requestIdToken))
                         {
                             if (hasId && CompletePendingRequest(requestIdToken))
                             {

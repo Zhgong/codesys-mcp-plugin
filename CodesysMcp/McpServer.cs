@@ -908,7 +908,17 @@ namespace CodesysMcp
                             foreach (var item in arr) if (item != null) rsMembers.Add(item.ToString());
                         }
                     }
-                    return CodesysOperations.ReadStruct(rsStructName, rsMembers.Count > 0 ? rsMembers : null);
+                    bool rsRecursive = !args.ContainsKey("recursive") || args["recursive"] == null || Convert.ToBoolean(args["recursive"]);
+                    int rsMaxDepth = args.ContainsKey("max_depth") && args["max_depth"] != null ? Convert.ToInt32(args["max_depth"]) : 6;
+                    int rsMaxElements = args.ContainsKey("max_elements") && args["max_elements"] != null ? Convert.ToInt32(args["max_elements"]) : 500;
+                    int rsMaxArrayLen = args.ContainsKey("max_array_length") && args["max_array_length"] != null ? Convert.ToInt32(args["max_array_length"]) : 64;
+                    return CodesysOperations.ReadStruct(
+                        rsStructName,
+                        rsMembers.Count > 0 ? rsMembers : null,
+                        rsRecursive,
+                        rsMaxDepth,
+                        rsMaxElements,
+                        rsMaxArrayLen);
 
                 case "read_array":
                     if (!args.ContainsKey("variable_name") || string.IsNullOrEmpty(args["variable_name"]?.ToString()))
@@ -958,7 +968,7 @@ namespace CodesysMcp
                 case "inspect_visu_bindings":
                     string ivName = args.ContainsKey("visu_name") ? args["visu_name"]?.ToString() : null;
                     string ivPath = args.ContainsKey("xml_path") ? args["xml_path"]?.ToString() : null;
-                    return CodesysOperations.InspectVisuBindings(ivName, ivPath);
+                    return CodesysOperations.InspectVisuBindings(ivName, ivPath, ParseVisuLayoutLintOptions(args));
 
                 case "import_visu_xml":
                     string imPath = args.ContainsKey("xml_path") ? args["xml_path"]?.ToString() : null;
@@ -1081,7 +1091,7 @@ namespace CodesysMcp
                             }
                         }
                     }
-                    return CodesysOperations.CreateVisualization(cvName, cvWidth, cvHeight, cvControls, cvParent, cvOverwrite, cvInterfaceDecl);
+                    return CodesysOperations.CreateVisualization(cvName, cvWidth, cvHeight, cvControls, cvParent, cvOverwrite, cvInterfaceDecl, ParseVisuLayoutLintOptions(args));
 
                 case "edit_visualization":
                     string edvName = args.ContainsKey("visu_name") ? args["visu_name"]?.ToString() : null;
@@ -1198,7 +1208,7 @@ namespace CodesysMcp
                             }
                         }
                     }
-                    return CodesysOperations.EditVisualization(edvName, edvOps, edvInterfaceDecl);
+                    return CodesysOperations.EditVisualization(edvName, edvOps, edvInterfaceDecl, ParseVisuLayoutLintOptions(args));
 
                 case "capture_ide_screenshot":
                     string capPath = args.ContainsKey("output_path") ? args["output_path"]?.ToString() : null;
@@ -1215,6 +1225,48 @@ namespace CodesysMcp
                     bool wvClipRoot = args.ContainsKey("clip_root") && args["clip_root"] != null && Convert.ToBoolean(args["clip_root"]);
                     string wvBrowser = args.ContainsKey("browser_path") ? args["browser_path"]?.ToString() : null;
                     return CodesysOperations.CaptureWebVisuScreenshot(wvUrl, wvOut, wvWidth, wvHeight, wvTimeout, wvSettle, wvClipRoot, wvBrowser);
+
+                case "interact_webvisu":
+                    string iwUrl = args.ContainsKey("url") ? args["url"]?.ToString() : null;
+                    string iwVisuName = args.ContainsKey("visu_name") ? args["visu_name"]?.ToString() : null;
+                    int? iwLogW = args.ContainsKey("logical_width") && args["logical_width"] != null ? (int?)Convert.ToInt32(args["logical_width"]) : null;
+                    int? iwLogH = args.ContainsKey("logical_height") && args["logical_height"] != null ? (int?)Convert.ToInt32(args["logical_height"]) : null;
+                    int iwWidth = args.ContainsKey("width") && args["width"] != null ? Convert.ToInt32(args["width"]) : WebVisuScreenshotHelper.DefaultWidth;
+                    int iwHeight = args.ContainsKey("height") && args["height"] != null ? Convert.ToInt32(args["height"]) : WebVisuScreenshotHelper.DefaultHeight;
+                    int iwTimeout = args.ContainsKey("timeout_ms") && args["timeout_ms"] != null ? Convert.ToInt32(args["timeout_ms"]) : WebVisuScreenshotHelper.DefaultTimeoutMs;
+                    int iwSettle = args.ContainsKey("settle_ms") && args["settle_ms"] != null ? Convert.ToInt32(args["settle_ms"]) : WebVisuScreenshotHelper.DefaultSettleMs;
+                    string iwBrowser = args.ContainsKey("browser_path") ? args["browser_path"]?.ToString() : null;
+                    var iwActions = new List<WebVisuActionSpec>();
+                    if (args.ContainsKey("actions") && args["actions"] is System.Collections.IEnumerable iwEnum)
+                    {
+                        foreach (var item in iwEnum)
+                        {
+                            if (item is Dictionary<string, object> ad)
+                            {
+                                iwActions.Add(new WebVisuActionSpec
+                                {
+                                    type = ad.ContainsKey("type") && ad["type"] != null ? ad["type"].ToString() : string.Empty,
+                                    x = ad.ContainsKey("x") && ad["x"] != null ? (double?)Convert.ToDouble(ad["x"]) : null,
+                                    y = ad.ContainsKey("y") && ad["y"] != null ? (double?)Convert.ToDouble(ad["y"]) : null,
+                                    logicalWidth = ad.ContainsKey("logical_width") && ad["logical_width"] != null ? (int?)Convert.ToInt32(ad["logical_width"]) : null,
+                                    logicalHeight = ad.ContainsKey("logical_height") && ad["logical_height"] != null ? (int?)Convert.ToInt32(ad["logical_height"]) : null,
+                                    visuName = ad.ContainsKey("visu_name") && ad["visu_name"] != null ? ad["visu_name"].ToString() : null,
+                                    xmlPath = ad.ContainsKey("xml_path") && ad["xml_path"] != null ? ad["xml_path"].ToString() : null,
+                                    elementId = ad.ContainsKey("element_id") && ad["element_id"] != null ? (int?)Convert.ToInt32(ad["element_id"]) : null,
+                                    elementName = ad.ContainsKey("element_name") && ad["element_name"] != null ? ad["element_name"].ToString() : null,
+                                    elementText = ad.ContainsKey("element_text") && ad["element_text"] != null ? ad["element_text"].ToString() : null,
+                                    offsetX = ad.ContainsKey("offset_x") && ad["offset_x"] != null ? Convert.ToDouble(ad["offset_x"]) : 0,
+                                    offsetY = ad.ContainsKey("offset_y") && ad["offset_y"] != null ? Convert.ToDouble(ad["offset_y"]) : 0,
+                                    holdMs = ad.ContainsKey("hold_ms") && ad["hold_ms"] != null ? Convert.ToInt32(ad["hold_ms"]) : 80,
+                                    button = ad.ContainsKey("button") && ad["button"] != null ? ad["button"].ToString() : "left",
+                                    ms = ad.ContainsKey("ms") && ad["ms"] != null ? Convert.ToInt32(ad["ms"]) : 300,
+                                    outputPath = ad.ContainsKey("output_path") && ad["output_path"] != null ? ad["output_path"].ToString() : null,
+                                    clipRoot = ad.ContainsKey("clip_root") && ad["clip_root"] != null && Convert.ToBoolean(ad["clip_root"])
+                                });
+                            }
+                        }
+                    }
+                    return CodesysOperations.InteractWebVisu(iwUrl, iwActions, iwVisuName, iwLogW, iwLogH, iwWidth, iwHeight, iwTimeout, iwSettle, iwBrowser);
 
                 case "get_task_configuration":
                     string tcApp = args.ContainsKey("app_name") ? args["app_name"]?.ToString() : null;
@@ -1734,6 +1786,46 @@ namespace CodesysMcp
                 return result;
             }
             throw new ArgumentException($"Parameter '{paramName}' must be a JSON object.");
+        }
+
+        private static VisuLayoutLintOptions ParseVisuLayoutLintOptions(Dictionary<string, object> args)
+        {
+            if (args == null) return null;
+            bool enabled = args.ContainsKey("lint") && args["lint"] != null && Convert.ToBoolean(args["lint"]);
+            if (!enabled) return null;
+
+            var opts = new VisuLayoutLintOptions
+            {
+                enabled = true,
+                canvasWidth = (args.ContainsKey("canvas_width") && args["canvas_width"] != null) ? (int?)Convert.ToInt32(args["canvas_width"]) : null,
+                canvasHeight = (args.ContainsKey("canvas_height") && args["canvas_height"] != null) ? (int?)Convert.ToInt32(args["canvas_height"]) : null,
+                includeDemoWatermarkZone = args.ContainsKey("include_demo_watermark_zone") && args["include_demo_watermark_zone"] != null && Convert.ToBoolean(args["include_demo_watermark_zone"])
+            };
+
+            if (args.ContainsKey("reserved_zones") && args["reserved_zones"] is System.Collections.IEnumerable zonesEnum)
+            {
+                foreach (var item in zonesEnum)
+                {
+                    if (item is string preset && string.Equals(preset.Trim(), CodesysOperations.DemoWatermarkZoneName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        opts.includeDemoWatermarkZone = true;
+                        continue;
+                    }
+                    if (item is Dictionary<string, object> zd)
+                    {
+                        opts.reservedZones.Add(new VisuReservedZone
+                        {
+                            name = zd.ContainsKey("name") && zd["name"] != null ? zd["name"].ToString() : "reserved_zone",
+                            x = zd.ContainsKey("x") && zd["x"] != null ? Convert.ToInt32(zd["x"]) : 0,
+                            y = zd.ContainsKey("y") && zd["y"] != null ? Convert.ToInt32(zd["y"]) : 0,
+                            width = zd.ContainsKey("width") && zd["width"] != null ? Convert.ToInt32(zd["width"]) : 0,
+                            height = zd.ContainsKey("height") && zd["height"] != null ? Convert.ToInt32(zd["height"]) : 0
+                        });
+                    }
+                }
+            }
+
+            return opts;
         }
     }
 }

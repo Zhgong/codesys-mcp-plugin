@@ -2,6 +2,24 @@
 
 All notable changes to the `codesys-mcp-plugin` (CODESYS Native C# Stdio MCP Server) project will be documented in this file.
 
+## [1.20.0] - 2026-12-30
+
+### Added
+- **Environment Credential Fallback for `plc_login` (`CodesysMcpCli/Program.cs`, `CodesysOnlineHelper.cs`, #68)**:
+  - `CodesysMcpCli` forwards `CODESYS_DEVICE_USER` / `CODESYS_DEVICE_PASSWORD` from the client process environment into outgoing `plc_login` calls when omitted (explicit arguments always override; credentials are never logged).
+  - Updated `ResolveDeviceCredentials` for per-field env fallback (explicit `username` + omitted `password` falls back to `CODESYS_DEVICE_PASSWORD`, and vice versa; explicit `""` password overrides env).
+- **Recursive Struct & Array Snapshot Read (`CodesysOnlineHelper.ReadStruct.cs`, #66)**:
+  - Upgraded **`read_struct`** with a 3-tier schema resolver: (1) official CODESYS Compiler LanguageModel (`compiler_lm`, explicit-interface reflection + `UserdefType.GetSignature` / `IScope.FindSignature` fallback), (2) project DUT declaration AST (`dut_ast`, `STRUCT [EXTENDS ...]`, nested DUTs, 1D/multi-D `ARRAY`, constant bounds, cycle detection), and (3) `direct_tuple` / `explicit_members` fallback.
+  - Added `recursive` (default `true`), `max_depth` (`1..16`, default `6`), `max_elements` (`1..2000`, default `500`), `max_array_length` (`1..1000`, default `64`), chunked batch reads (`256` leaves per `read_values` call), and truncation metadata (`truncated`, `truncationReasons`, `truncatedPaths`, `leafCount`, `elapsedMs`, `schemaSource`).
+  - Backed by unit tests and isolated dual-`AppDomain` (`3.5.20.50` / `3.5.22.20`) real-DLL contract test (`CodesysMcpTests/ReadStructRecursiveTests.cs`).
+- **Static Visualization Layout Lint (`CodesysOperations.Visu.Lint.cs`, #67)**:
+  - Added optional `lint=true`, `canvas_width`, `canvas_height`, `include_demo_watermark_zone`, and `reserved_zones` to **`inspect_visu_bindings`**, **`create_visualization`**, and **`edit_visualization`**.
+  - Reports structured `layoutLint` warnings for `out_of_bounds`, `overlaps` (excluding intentional container/background frames and zero-area lines), and `reserved_zones` (including the top-right `220x48` `softplc_demo_watermark` preset).
+- **Built-in WebVisu CDP Automation (`WebVisuInteractionHelper.cs`, Tool #89, #65)**:
+  - Added **`interact_webvisu`** (Tool #89, `DestructiveTools` / blocked in Read-Only Mode) executing ordered pipelines (`click_logical`, `click_element` by `element_id` / `element_name` / `element_text`, `wait_ms`, `screenshot`) via headless Edge/Chrome CDP with automatic `#cdsRoot` isotropic scaling (exact aspect, letterbox, and pillarbox viewports).
+
+Total registered MCP tools: **89** (32 read-only, plus conditional read-only on `configure_softmotion`, `manage_softplc`, `manage_library_download_servers`, and `download_missing_libraries`). Automated test suite: **339 C# + 25 Python PASS**.
+
 ## [1.19.0] - 2026-12-30
 
 ### Added

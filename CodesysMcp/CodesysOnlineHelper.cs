@@ -114,8 +114,18 @@ namespace CodesysMcp
         public bool success { get; set; }
         public string variable { get; set; }
         public string typeName { get; set; }
+        public object value { get; set; }
         public Dictionary<string, object> values { get; set; } = new Dictionary<string, object>();
         public string rawText { get; set; }
+        public int leafCount { get; set; }
+        public int maxDepth { get; set; }
+        public int maxElements { get; set; }
+        public int maxArrayLength { get; set; }
+        public bool truncated { get; set; }
+        public List<string> truncationReasons { get; set; } = new List<string>();
+        public List<string> truncatedPaths { get; set; } = new List<string>();
+        public long elapsedMs { get; set; }
+        public string schemaSource { get; set; }
         public string message { get; set; }
     }
 
@@ -518,18 +528,21 @@ namespace CodesysMcp
 
         public static DeviceCredentials ResolveDeviceCredentials(string username = null, string password = null)
         {
-            if (!string.IsNullOrEmpty(username))
+            string envUser = Environment.GetEnvironmentVariable("CODESYS_DEVICE_USER");
+            string envPass = Environment.GetEnvironmentVariable("CODESYS_DEVICE_PASSWORD");
+
+            bool hasExplicitUser = !string.IsNullOrEmpty(username);
+            bool hasExplicitPass = password != null;
+            if (hasExplicitUser || hasExplicitPass)
             {
                 return new DeviceCredentials
                 {
-                    Username = username,
-                    Password = password ?? string.Empty,
+                    Username = hasExplicitUser ? username : (!string.IsNullOrEmpty(envUser) ? envUser : "admin"),
+                    Password = hasExplicitPass ? password : (envPass ?? string.Empty),
                     Source = "Explicit"
                 };
             }
 
-            string envUser = Environment.GetEnvironmentVariable("CODESYS_DEVICE_USER");
-            string envPass = Environment.GetEnvironmentVariable("CODESYS_DEVICE_PASSWORD");
             if (!string.IsNullOrEmpty(envUser) || !string.IsNullOrEmpty(envPass))
             {
                 return new DeviceCredentials

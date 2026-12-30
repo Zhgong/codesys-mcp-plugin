@@ -76,7 +76,7 @@ codesys-mcp-plugin/
 │   ├── CodesysOperations.Visu.Edit.cs   # Native Visu create/edit & preventive diagnostics analyzer
 │   ├── WebVisuScreenshotHelper.cs       # Pure C# zero-dependency headless Edge/Chrome CDP screenshot
 │   ├── McpServer.cs                     # Multi-instance Named Pipe JSON-RPC 2.0 protocol engine
-│   ├── McpServer.Schemas.cs             # Registered MCP tool definitions (88 tools) & dispatch schemas
+│   ├── McpServer.Schemas.cs             # Registered MCP tool definitions (89 tools) & dispatch schemas
 │   ├── CodesysEditorBufferHelper.cs     # Reflection reader for live unsaved ST/declaration editor buffers
 │   ├── SourceMirrorHelper.cs            # One-way .st serializer, SHA-256 diff guard & Git integration
 │   ├── CodesysOnlineHelper.cs           # Online PLC login, control & topology inspection
@@ -377,13 +377,13 @@ powershell -ExecutionPolicy Bypass -File run_tests.ps1
 
 ---
 
-## 📊 E2E Compatibility & Reliability Matrix (v1.19.0)
+## 📊 E2E Compatibility & Reliability Matrix (v1.20.0)
 
-### Current Baseline (v1.19.0)
-- **Highlights**: Added headless `.projectarchive` packaging (`save_project_archive` #85, `extract_project_archive` #86, `#69`), project `.~u` lock pre-check & live `codesys_mcp_pipe*` OS pipe discovery (`#64`), custom `Project Information -> Properties` (`DocFormat="reStructuredText"`, `Placeholder`, `#70`), and Library Download servers + missing library download (`manage_library_download_servers` #87, `download_missing_libraries` #88, `#63`).
-- **Registered Tools**: **88** total (**32** read-only, plus conditional read-only on `configure_softmotion`, `manage_softplc`, `manage_library_download_servers`, and `download_missing_libraries`).
-- **Test Baseline**: **322 C# unit & isolated dual-`AppDomain` (`3.5.20.50` / `3.5.22.20`) real-DLL contract tests + 24 Python tests PASS**.
-- **Release History**: See [CHANGELOG.md](CHANGELOG.md) for full release-by-release notes (`v1.9.0`–`v1.19.0`).
+### Current Baseline (v1.20.0)
+- **Highlights**: Added `CODESYS_DEVICE_USER`/`PASSWORD` env fallback for `plc_login` (`#68`), recursive struct/array snapshot read in `read_struct` via official Compiler LanguageModel (`compiler_lm` / `dut_ast`, `#66`), static Visu layout lint (`out_of_bounds`, `overlaps`, `reserved_zones` / watermark preset, `#67`), and built-in WebVisu CDP automation (`interact_webvisu` #89 with `#cdsRoot` isotropic scaling & element-name clicking, `#65`).
+- **Registered Tools**: **89** total (**32** read-only, plus conditional read-only on `configure_softmotion`, `manage_softplc`, `manage_library_download_servers`, and `download_missing_libraries`).
+- **Test Baseline**: **339 C# unit & isolated dual-`AppDomain` (`3.5.20.50` / `3.5.22.20`) real-DLL contract tests + 25 Python tests PASS**.
+- **Release History**: See [CHANGELOG.md](CHANGELOG.md) for full release-by-release notes (`v1.9.0`–`v1.20.0`).
 
 | Functional Category | Tools | `3.5.20.50` (`CODESYS V3.5 SP20 Patch 5`) | `3.5.22.20` (`CODESYS V3.5 SP22 Patch 2`) |
 | :--- | :---: | :---: | :---: |
@@ -395,8 +395,8 @@ powershell -ExecutionPolicy Bypass -File run_tests.ps1
 | 6. Variable I/O, Primitives & Complex Types | 9 | SKIP (SP20 SoftPLC inactive*) | PASS (9/9, 100%) |
 | 7. Real-Time Trace Engine | 4 | PASS (4/4, 100%) | PASS (4/4, 100%) |
 | 8. Logging & Telemetry | 5 | PASS (Offline/IDE*) | PASS (5/5, 100%) |
-| 9. Visu (HMI/WebVisu), IDE UI, Multi-Instance & Hot-Reload | 13 | PASS (Contract + Offline/IDE*) | PASS (13/13, 100%) |
-| **Total** | **88** | **PASS (Contract + Offline/IDE*)** | **PASS (88/88, 100%)** |
+| 9. Visu (HMI/WebVisu), IDE UI, Multi-Instance & Hot-Reload | 14 | PASS (Contract + Offline/IDE*) | PASS (14/14, 100%) |
+| **Total** | **89** | **PASS (Contract + Offline/IDE*)** | **PASS (89/89, 100%)** |
 
 > `*` Verified end-to-end on `CODESYS 3.5.22.20` with live `CODESYS Control Win V3 x64` SoftPLC (`0` popups). `CODESYS 3.5.20.50` is continuously verified via isolated dual-`AppDomain` real-DLL contract tests alongside offline/IDE suites.
 
