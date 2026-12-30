@@ -96,7 +96,11 @@ namespace CodesysMcp
             "add_device",
             "set_device_parameters",
             "compare_project_in_ide",
-            "set_device_gateway"
+            "set_device_gateway",
+            "save_project_archive",
+            "extract_project_archive",
+            "manage_library_download_servers",
+            "download_missing_libraries"
         };
 
         public static ToolAnnotationInfo GetToolAnnotation(string toolName)
@@ -224,13 +228,14 @@ namespace CodesysMcp
                 new
                 {
                     name = "open_project",
-                    description = "Open a CODESYS project file (.project).",
+                    description = "Open a CODESYS project file (.project) with lock pre-check (.~u / InstanceRegistry / OS file lock) to avoid modal dialogs.",
                     inputSchema = new
                     {
                         type = "object",
                         properties = new
                         {
-                            path = new { type = "string", description = "Absolute file path to the .project file" }
+                            path = new { type = "string", description = "Absolute file path to the .project file" },
+                            ignore_lock = new { type = "boolean", description = "Skip the .~u / instance / file lock pre-check (default: false). Only set true if you are certain a lock is stale." }
                         },
                         required = new[] { "path" }
                     }
@@ -1024,7 +1029,7 @@ new
                 new
                 {
                     name = "list_codesys_instances",
-                    description = "List all live CODESYS IDE instances registered on this machine (pid, pipeName, ideVersion, projectName, projectPath, uiMode).",
+                    description = "List all live CODESYS IDE instances and discover active codesys_mcp_pipe* named pipes on this machine (pid, pipeName, ideVersion, projectName, projectPath, uiMode, isLoggedIn, plcApplicationState, pipeReachable).",
                     inputSchema = new
                     {
                         type = "object",
@@ -1336,6 +1341,7 @@ new
                             author = new { type = "string", description = "Optional author string." },
                             description = new { type = "string", description = "Optional library description." },
                             released = new { type = "boolean", description = "Optional released flag." },
+                            properties = new { type = "object", description = "Optional custom Project Information Properties map (e.g. {\"DocFormat\": \"reStructuredText\", \"Placeholder\": \"MyLib\", \"CompiledLibraryCompatibilityVersion\": \"3.5.20.0\", \"IsEndUserLibrary\": true}). Supports plain string/bool/number values, typed {\"type\": \"string|bool|int|version\", \"value\": ...} descriptors, and null to remove a key." },
                             template = new { type = "string", description = "Library template: 'empty' (default) or 'standard' (CODESYS_Template.library).", @enum = new[] { "empty", "standard" } },
                             close_existing = new { type = "boolean", description = "Close the currently open project/library first (default: true)." }
                         },
@@ -1357,7 +1363,8 @@ new
                             default_namespace = new { type = "string", description = "Optional IEC 61131-3 default namespace identifier." },
                             author = new { type = "string", description = "Optional author string." },
                             description = new { type = "string", description = "Optional description string." },
-                            released = new { type = "boolean", description = "Optional released flag." }
+                            released = new { type = "boolean", description = "Optional released flag." },
+                            properties = new { type = "object", description = "Optional custom Project Information Properties map (e.g. {\"DocFormat\": \"reStructuredText\", \"Placeholder\": \"MyLib\", \"CompiledLibraryCompatibilityVersion\": \"3.5.20.0\", \"IsEndUserLibrary\": true}). Supports plain string/bool/number values, typed {\"type\": \"string|bool|int|version\", \"value\": ...} descriptors, and null to remove a key." }
                         }
                     }
                 },
@@ -1636,6 +1643,74 @@ new
                             target_device_name = new { type = "string", description = "Optional scanned device name (e.g. 'WIN11') from get_device_gateway(scan_network=true)" },
                             create_gateway_if_missing = new { type = "boolean", description = "Create local Gateway-1 (localhost:1217) if no gateways are configured (default: true)" },
                             save = new { type = "boolean", description = "Save the active project after updating the gateway path (default: false)" }
+                        }
+                    }
+                },
+                new
+                {
+                    name = "save_project_archive",
+                    description = "Export the active CODESYS project to a self-contained .projectarchive (bundling .project + referenced libraries, device descriptions, profiles, etc.) via IScriptProject8.save_archive with zero modal dialogs.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            output_path = new { type = "string", description = "Destination .projectarchive file path (extension appended automatically if omitted)" },
+                            comment = new { type = "string", description = "Optional archive comment metadata" },
+                            additional_files = new { type = "array", items = new { type = "string" }, description = "Optional extra file paths to bundle into the archive" },
+                            include_categories = new { type = "array", items = new { type = "string" }, description = "Optional category keys/names/GUIDs (or 'all', 'default', 'none'). Omit to use CODESYS default-selected categories." },
+                            exclude_categories = new { type = "array", items = new { type = "string" }, description = "Optional category keys/names/GUIDs to exclude from the selection" },
+                            save_before_archive = new { type = "boolean", description = "Save the active project before exporting the archive (default: false)" }
+                        },
+                        required = new[] { "output_path" }
+                    }
+                },
+                new
+                {
+                    name = "extract_project_archive",
+                    description = "Extract a .projectarchive file into target_dir and optionally open the extracted project. By default extracts the root .project and non-GUID additional files directly in seconds (skipping slow re-installation of already-installed bundled libraries/devices). Pass install_bundled_items=true on a clean machine to invoke CODESYS IScriptProjects.open_archive.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            archive_path = new { type = "string", description = "Source .projectarchive file path" },
+                            target_dir = new { type = "string", description = "Destination directory (or explicit .project file path) for extraction" },
+                            overwrite = new { type = "boolean", description = "Overwrite existing files in target_dir (default: true)" },
+                            close_existing = new { type = "boolean", description = "Close currently open project before opening extracted project (default: true)" },
+                            open_project = new { type = "boolean", description = "Open the extracted .project after fast extraction (default: true)" },
+                            install_bundled_items = new { type = "boolean", description = "Install bundled libraries/devices into global CODESYS repositories via IScriptProjects.open_archive (default: false; can take several minutes for large archives)" },
+                            password = new { type = "string", description = "Optional encryption password for protected archives (used when install_bundled_items=true)" }
+                        },
+                        required = new[] { "archive_path", "target_dir" }
+                    }
+                },
+                new
+                {
+                    name = "manage_library_download_servers",
+                    description = "Manage CODESYS Library Download servers (Tools -> Options -> Libraries -> Library Download). Supports action='list' (read-only), 'add', 'remove', 'enable', and 'disable'.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            action = new { type = "string", description = "Action: 'list' (default), 'add', 'remove', 'enable', or 'disable'", @enum = new[] { "list", "add", "remove", "enable", "disable" } },
+                            url = new { type = "string", description = "HTTP/HTTPS server URL (required for add/remove/enable/disable)" }
+                        }
+                    }
+                },
+                new
+                {
+                    name = "download_missing_libraries",
+                    description = "Headlessly detect and download/install missing libraries referenced by the active CODESYS project using configured Library Download servers (no modal dialog). Pass dry_run=true to only inspect missing libraries.",
+                    inputSchema = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            scope = new { type = "string", description = "Scope to scan: 'all' (default), 'project', or 'application'", @enum = new[] { "all", "project", "application" } },
+                            dry_run = new { type = "boolean", description = "If true, report missing libraries without downloading or installing them (default: false)" },
+                            application_name = new { type = "string", description = "Optional target Application name when scope is 'all' or 'application'" }
                         }
                     }
                 },

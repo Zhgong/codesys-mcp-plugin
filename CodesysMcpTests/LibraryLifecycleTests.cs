@@ -270,10 +270,12 @@ namespace CodesysMcpTests
                     Assert.IsNotNull(proj5Type.GetMethod("clean_all", Type.EmptyTypes));
 
                     var projInfoType = seAsm.GetType("_3S.CoDeSys.ScriptEngine.BasicFunctionality.IScriptProjectInfoObject", true);
-                    foreach (var p in new[] { "company", "title", "version", "default_namespace", "author", "description", "released" })
+                    foreach (var p in new[] { "company", "title", "version", "default_namespace", "author", "description", "released", "values" })
                     {
                         Assert.IsNotNull(projInfoType.GetProperty(p), $"IScriptProjectInfoObject.{p} missing");
                     }
+                    var valuesProp = projInfoType.GetProperty("values");
+                    Assert.AreEqual(typeof(IDictionary<string, object>), valuesProp.PropertyType, "IScriptProjectInfoObject.values must be IDictionary<string, object>");
 
                     var libMgrIface = seAsm.GetType("_3S.CoDeSys.ScriptEngine.BasicFunctionality.ILibManager", true);
                     var libRepoIface = seAsm.GetType("_3S.CoDeSys.ScriptEngine.BasicFunctionality.ILibRepository", true);
@@ -363,6 +365,17 @@ namespace CodesysMcpTests
                         Assert.IsTrue(mlmIface.GetMethods().Any(m => m.Name == "UninstallLibrary" && m.GetParameters().Length == 2));
                     }
 
+                    if (dllMap.TryGetValue("ScriptDriverProjects.plugin", out string sdpPath))
+                    {
+                        var sdpAsm = Assembly.LoadFrom(sdpPath);
+                        var rawDictType = sdpAsm.GetType("_3S.CoDeSys.ScriptDriverProjects.ScriptProjectInfo+RawPropertyDictionary", true);
+                        Assert.IsTrue(typeof(IDictionary<string, object>).IsAssignableFrom(rawDictType),
+                            $"RawPropertyDictionary must implement IDictionary<string, object> in {sdpPath}");
+                        Assert.IsNotNull(rawDictType.GetMethod("get_Item", new[] { typeof(string) }));
+                        Assert.IsNotNull(rawDictType.GetMethod("set_Item", new[] { typeof(string), typeof(object) }));
+                        Assert.IsNotNull(rawDictType.GetMethod("Remove", new[] { typeof(string) }));
+                    }
+
                     checkedCount++;
                 }
                 finally
@@ -380,6 +393,87 @@ namespace CodesysMcpTests
             var m = typeof(CodesysOperations).GetMethod("SafeGetActiveApplication", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
             Assert.IsNotNull(m, "SafeGetActiveApplication helper should exist");
             Assert.IsNull(m.Invoke(null, new object[] { null }), "SafeGetActiveApplication(null) must return null");
+        }
+
+        [TestMethod]
+        public void TestCoerceAndConvertProjectInfoProperties()
+        {
+            Assert.IsTrue(CodesysOperations.CoerceProjectInfoPropertyValue("DocFormat", "reStructuredText", out var vStr, out var rem1, out _));
+            Assert.IsFalse(rem1);
+            Assert.AreEqual("reStructuredText", vStr);
+
+            Assert.IsTrue(CodesysOperations.CoerceProjectInfoPropertyValue("IsEndUserLibrary", true, out var vBool, out _, out _));
+            Assert.AreEqual(true, vBool);
+
+            Assert.IsTrue(CodesysOperations.CoerceProjectInfoPropertyValue("CustomInt", 42L, out var vInt, out _, out _));
+            Assert.AreEqual(42, vInt);
+
+            Assert.IsTrue(CodesysOperations.CoerceProjectInfoPropertyValue("CompiledLibraryCompatibilityVersion", "3.5.20.0", out var vVer, out _, out _));
+            Assert.AreEqual(new Version(3, 5, 20, 0), vVer);
+
+            Assert.IsTrue(CodesysOperations.CoerceProjectInfoPropertyValue("Placeholder", null, out _, out var rem2, out _));
+            Assert.IsTrue(rem2);
+
+            var typedVer = new Dictionary<string, object> { { "type", "version" }, { "value", "4.1.2" } };
+            Assert.IsTrue(CodesysOperations.CoerceProjectInfoPropertyValue("MinVer", typedVer, out var vTyped, out _, out _));
+            Assert.AreEqual(new Version(4, 1, 2, 0), vTyped);
+
+            Assert.IsFalse(CodesysOperations.CoerceProjectInfoPropertyValue("BadDesc", new Dictionary<string, object> { { "type", "string" } }, out _, out _, out _));
+            Assert.IsFalse(CodesysOperations.CoerceProjectInfoPropertyValue("BadType", new Dictionary<string, object> { { "type", "decimal_foo" }, { "value", "1" } }, out _, out _, out _));
+            Assert.IsFalse(CodesysOperations.CoerceProjectInfoPropertyValue("   ", "x", out _, out _, out _));
+
+            Assert.IsTrue(CodesysOperations.ConvertProjectInfoValueForJson(new Version(3, 5, 20, 0), out var jsonVer));
+            Assert.AreEqual("3.5.20.0", jsonVer);
+            Assert.IsFalse(CodesysOperations.ConvertProjectInfoValueForJson(new List<string> { "a" }, out _));
+        }
+
+        [TestMethod]
+        public void TestApplyProjectInfoProperties_AddUpdateRemoveAndIdempotent()
+        {
+            var backing = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase)
+            {
+                { "Existing", "old" },
+                { "RemoveMe", "bye" },
+                { "InternalList", new List<string> { "skip" } }
+            };
+
+            var req = new Dictionary<string, object>
+            {
+                { "DocFormat", "reStructuredText" },
+                { "Existing", "new" },
+                { "RemoveMe", null },
+                { "CompiledLibraryCompatibilityVersion", "3.5.20.0" }
+            };
+
+            var changes = CodesysOperations.ApplyProjectInfoProperties(backing, req);
+            Assert.AreEqual(4, changes.Count);
+            Assert.AreEqual("reStructuredText", backing["DocFormat"]);
+            Assert.AreEqual("new", backing["Existing"]);
+            Assert.IsFalse(backing.ContainsKey("RemoveMe"));
+            Assert.AreEqual(new Version(3, 5, 20, 0), backing["CompiledLibraryCompatibilityVersion"]);
+
+            // Idempotent re-apply produces 0 changes
+            var changesAgain = CodesysOperations.ApplyProjectInfoProperties(backing, req);
+            Assert.AreEqual(0, changesAgain.Count);
+
+            var safe = CodesysOperations.ReadProjectInfoPropertiesSafe(backing);
+            Assert.AreEqual("reStructuredText", safe["DocFormat"]);
+            Assert.AreEqual("3.5.20.0", safe["CompiledLibraryCompatibilityVersion"]);
+            Assert.IsFalse(safe.ContainsKey("InternalList"), "Non-scalar internal entries should be skipped");
+        }
+
+        [TestMethod]
+        public void TestSetProjectInfoPropertiesOfflineValidation()
+        {
+            // Bad properties type (array instead of object)
+            Assert.IsTrue(IsToolError(Call("{\"jsonrpc\":\"2.0\",\"id\":720,\"method\":\"tools/call\",\"params\":{\"name\":\"set_project_info\",\"arguments\":{\"properties\":[\"bad\"]}}}")));
+            // Bad descriptor inside properties
+            Assert.IsTrue(IsToolError(Call("{\"jsonrpc\":\"2.0\",\"id\":721,\"method\":\"tools/call\",\"params\":{\"name\":\"set_project_info\",\"arguments\":{\"properties\":{\"DocFormat\":{\"type\":\"unknown\",\"value\":\"x\"}}}}}")));
+            // Valid properties-only call passes validation and fails gracefully offline (no open project)
+            var res = Call("{\"jsonrpc\":\"2.0\",\"id\":722,\"method\":\"tools/call\",\"params\":{\"name\":\"set_project_info\",\"arguments\":{\"properties\":{\"DocFormat\":\"reStructuredText\"}}}}");
+            Assert.IsFalse(IsToolError(res));
+            var payload = ParseToolPayload(res);
+            Assert.IsFalse(Convert.ToBoolean(payload["success"]));
         }
     }
 }

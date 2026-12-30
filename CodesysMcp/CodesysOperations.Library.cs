@@ -19,6 +19,7 @@ namespace CodesysMcp
         public string author { get; set; }
         public string description { get; set; }
         public bool released { get; set; }
+        public Dictionary<string, object> properties { get; set; } = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
     }
 
     public class CreateLibraryProjectResult
@@ -446,10 +447,308 @@ namespace CodesysMcp
                 try { meta.author = info.author; } catch { }
                 try { meta.description = info.description; } catch { }
                 try { meta.released = info.released; } catch { }
+                try { meta.properties = ReadProjectInfoPropertiesSafe(info.values); } catch { }
             }
             catch { }
 
             return meta;
+        }
+
+        private static readonly HashSet<string> KnownVersionProjectInfoKeys =
+            new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                "CompiledLibraryCompatibilityVersion",
+                "Version"
+            };
+
+        public static bool CoerceProjectInfoPropertyValue(
+            string key,
+            object rawValue,
+            out object coercedValue,
+            out bool isRemoval,
+            out string error)
+        {
+            coercedValue = null;
+            isRemoval = false;
+            error = null;
+
+            if (string.IsNullOrWhiteSpace(key))
+            {
+                error = "Project Information property key must not be empty.";
+                return false;
+            }
+
+            if (rawValue == null)
+            {
+                isRemoval = true;
+                return true;
+            }
+
+            if (rawValue is IDictionary dict)
+            {
+                object typeObj = null;
+                object valObj = null;
+                bool hasType = false;
+                bool hasValue = false;
+                foreach (DictionaryEntry entry in dict)
+                {
+                    string ek = entry.Key?.ToString();
+                    if (string.Equals(ek, "type", StringComparison.OrdinalIgnoreCase))
+                    {
+                        hasType = true;
+                        typeObj = entry.Value;
+                    }
+                    else if (string.Equals(ek, "value", StringComparison.OrdinalIgnoreCase))
+                    {
+                        hasValue = true;
+                        valObj = entry.Value;
+                    }
+                }
+
+                if (!hasType || !hasValue)
+                {
+                    error = $"Typed property descriptor for '{key}' must contain both 'type' and 'value' fields.";
+                    return false;
+                }
+
+                string typeName = (typeObj?.ToString() ?? string.Empty).Trim().ToLowerInvariant();
+                try
+                {
+                    switch (typeName)
+                    {
+                        case "string":
+                        case "text":
+                            coercedValue = Convert.ToString(valObj, System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
+                            return true;
+                        case "bool":
+                        case "boolean":
+                            coercedValue = Convert.ToBoolean(valObj, System.Globalization.CultureInfo.InvariantCulture);
+                            return true;
+                        case "int":
+                        case "integer":
+                        case "number":
+                            coercedValue = Convert.ToInt32(valObj, System.Globalization.CultureInfo.InvariantCulture);
+                            return true;
+                        case "version":
+                            if (!TryParseLibraryVersion(Convert.ToString(valObj, System.Globalization.CultureInfo.InvariantCulture), out Version parsedDescVer, out string verErr))
+                            {
+                                error = $"Invalid version for property '{key}': {verErr}";
+                                return false;
+                            }
+                            coercedValue = parsedDescVer;
+                            return true;
+                        default:
+                            error = $"Unsupported property type '{typeName}' for '{key}'. Supported: string, bool, int, version.";
+                            return false;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    error = $"Failed to coerce property '{key}' as '{typeName}': {ex.Message}";
+                    return false;
+                }
+            }
+
+            if (rawValue is bool || rawValue is Version)
+            {
+                coercedValue = rawValue;
+                return true;
+            }
+
+            if (rawValue is byte || rawValue is sbyte || rawValue is short || rawValue is ushort || rawValue is int)
+            {
+                coercedValue = Convert.ToInt32(rawValue, System.Globalization.CultureInfo.InvariantCulture);
+                return true;
+            }
+
+            if (rawValue is long lv)
+            {
+                coercedValue = (lv >= int.MinValue && lv <= int.MaxValue) ? (object)(int)lv : lv;
+                return true;
+            }
+
+            if (rawValue is double || rawValue is float || rawValue is decimal)
+            {
+                double dv = Convert.ToDouble(rawValue, System.Globalization.CultureInfo.InvariantCulture);
+                if (Math.Floor(dv) == dv && dv >= int.MinValue && dv <= int.MaxValue)
+                {
+                    coercedValue = (int)dv;
+                }
+                else
+                {
+                    coercedValue = dv;
+                }
+                return true;
+            }
+
+            if (rawValue is string s)
+            {
+                if (KnownVersionProjectInfoKeys.Contains(key.Trim()) &&
+                    TryParseLibraryVersion(s, out Version parsedVer, out _))
+                {
+                    coercedValue = parsedVer;
+                    return true;
+                }
+                coercedValue = s;
+                return true;
+            }
+
+            error = $"Unsupported property value type '{rawValue.GetType().Name}' for '{key}'. Use string, bool, number, null, or {{type, value}}.";
+            return false;
+        }
+
+        public static bool ConvertProjectInfoValueForJson(object value, out object jsonValue)
+        {
+            if (value == null)
+            {
+                jsonValue = null;
+                return true;
+            }
+
+            if (value is string || value is bool || value is int || value is long ||
+                value is double || value is float || value is decimal)
+            {
+                jsonValue = value;
+                return true;
+            }
+
+            if (value is Version v)
+            {
+                jsonValue = v.ToString();
+                return true;
+            }
+
+            if (value is Guid g)
+            {
+                jsonValue = g.ToString();
+                return true;
+            }
+
+            if (value.GetType().Name.IndexOf("Version", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                jsonValue = value.ToString();
+                return true;
+            }
+
+            jsonValue = null;
+            return false;
+        }
+
+        public static Dictionary<string, object> ReadProjectInfoPropertiesSafe(IDictionary<string, object> values)
+        {
+            var result = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+            if (values == null) return result;
+
+            try
+            {
+                var keys = new List<string>();
+                foreach (var k in values.Keys)
+                {
+                    if (!string.IsNullOrEmpty(k)) keys.Add(k);
+                }
+                keys.Sort(StringComparer.OrdinalIgnoreCase);
+
+                foreach (var key in keys)
+                {
+                    try
+                    {
+                        if (values.TryGetValue(key, out object val) &&
+                            ConvertProjectInfoValueForJson(val, out object jsonVal))
+                        {
+                            result[key] = jsonVal;
+                        }
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+
+            return result;
+        }
+
+        public static List<string> ApplyProjectInfoProperties(
+            IDictionary<string, object> targetValues,
+            IDictionary<string, object> requestedProperties)
+        {
+            var changes = new List<string>();
+            if (requestedProperties == null || requestedProperties.Count == 0) return changes;
+
+            var coercedList = new List<Tuple<string, object, bool>>();
+            foreach (var kv in requestedProperties)
+            {
+                if (!CoerceProjectInfoPropertyValue(kv.Key, kv.Value, out object coerced, out bool isRemoval, out string err))
+                {
+                    throw new ArgumentException(err);
+                }
+                coercedList.Add(Tuple.Create(kv.Key.Trim(), coerced, isRemoval));
+            }
+
+            if (targetValues == null)
+            {
+                throw new InvalidOperationException("Project Information object does not expose a writable 'values' dictionary.");
+            }
+
+            foreach (var item in coercedList)
+            {
+                string key = item.Item1;
+                object coerced = item.Item2;
+                bool isRemoval = item.Item3;
+
+                if (isRemoval)
+                {
+                    if (targetValues.ContainsKey(key))
+                    {
+                        targetValues.Remove(key);
+                        changes.Add($"property '{key}' removed");
+                    }
+                    continue;
+                }
+
+                bool existed = targetValues.TryGetValue(key, out object prevRaw);
+                string prevStr = null;
+                if (existed && ConvertProjectInfoValueForJson(prevRaw, out object prevJson))
+                {
+                    prevStr = prevJson?.ToString();
+                }
+
+                try
+                {
+                    targetValues[key] = coerced;
+                }
+                catch when (coerced is Version v)
+                {
+                    targetValues[key] = v.ToString(4);
+                }
+
+                string afterStr = null;
+                try
+                {
+                    if (targetValues.TryGetValue(key, out object afterRaw) &&
+                        ConvertProjectInfoValueForJson(afterRaw, out object afterJson))
+                    {
+                        afterStr = afterJson?.ToString();
+                    }
+                    else
+                    {
+                        afterStr = coerced?.ToString();
+                    }
+                }
+                catch
+                {
+                    afterStr = coerced?.ToString();
+                }
+
+                if (!existed)
+                {
+                    changes.Add($"property '{key}' = '{afterStr}'");
+                }
+                else if (!string.Equals(prevStr, afterStr, StringComparison.Ordinal))
+                {
+                    changes.Add($"property '{key}': '{prevStr}' -> '{afterStr}'");
+                }
+            }
+
+            return changes;
         }
 
         private static List<string> ApplyProjectMetadata(
@@ -460,7 +759,8 @@ namespace CodesysMcp
             string defaultNamespace,
             string author,
             string description,
-            bool? released)
+            bool? released,
+            IDictionary<string, object> properties = null)
         {
             var changes = new List<string>();
             if (info == null) return changes;
@@ -544,6 +844,11 @@ namespace CodesysMcp
                     changes.Add($"released: {prev} -> {released.Value}");
             }
 
+            if (properties != null && properties.Count > 0)
+            {
+                changes.AddRange(ApplyProjectInfoProperties(info.values, properties));
+            }
+
             return changes;
         }
 
@@ -572,7 +877,8 @@ namespace CodesysMcp
             string description = null,
             bool? released = null,
             string template = "empty",
-            bool closeExisting = true)
+            bool closeExisting = true,
+            IDictionary<string, object> properties = null)
         {
             string targetPath = NormalizeLibraryPath(projectPath, ".library");
             string normTemplate = string.IsNullOrWhiteSpace(template) ? "empty" : template.Trim().ToLowerInvariant();
@@ -584,6 +890,15 @@ namespace CodesysMcp
 
             if (defaultNamespace != null && defaultNamespace.Trim().Length > 0 && !IsValidIecIdentifier(defaultNamespace))
                 throw new ArgumentException($"Invalid default_namespace '{defaultNamespace}'. Must be a valid IEC 61131-3 identifier.");
+
+            if (properties != null)
+            {
+                foreach (var kv in properties)
+                {
+                    if (!CoerceProjectInfoPropertyValue(kv.Key, kv.Value, out _, out _, out string propErr))
+                        throw new ArgumentException(propErr);
+                }
+            }
 
             if (closeExisting)
             {
@@ -628,7 +943,7 @@ namespace CodesysMcp
                     if (hasInfo && infoObj != null)
                     {
                         string effectiveTitle = title ?? Path.GetFileNameWithoutExtension(targetPath);
-                        ApplyProjectMetadata(infoObj, company, effectiveTitle, version, defaultNamespace, author, description, released);
+                        ApplyProjectMetadata(infoObj, company, effectiveTitle, version, defaultNamespace, author, description, released, properties);
                     }
 
                     // Ensure project-level Library Manager exists even when created via Projects.create()
@@ -682,18 +997,29 @@ namespace CodesysMcp
             string defaultNamespace = null,
             string author = null,
             string description = null,
-            bool? released = null)
+            bool? released = null,
+            IDictionary<string, object> properties = null)
         {
             bool hasAny = company != null || title != null || version != null ||
-                          defaultNamespace != null || author != null || description != null || released.HasValue;
+                          defaultNamespace != null || author != null || description != null ||
+                          released.HasValue || (properties != null && properties.Count > 0);
             if (!hasAny)
-                throw new ArgumentException("Provide at least one field to update: company, title, version, default_namespace, author, description, or released.");
+                throw new ArgumentException("Provide at least one field to update: company, title, version, default_namespace, author, description, released, or properties.");
 
             if (version != null && !TryParseLibraryVersion(version, out _, out string verErr))
                 throw new ArgumentException(verErr);
 
             if (defaultNamespace != null && defaultNamespace.Trim().Length > 0 && !IsValidIecIdentifier(defaultNamespace))
                 throw new ArgumentException($"Invalid default_namespace '{defaultNamespace}'. Must be a valid IEC 61131-3 identifier.");
+
+            if (properties != null)
+            {
+                foreach (var kv in properties)
+                {
+                    if (!CoerceProjectInfoPropertyValue(kv.Key, kv.Value, out _, out _, out string propErr))
+                        throw new ArgumentException(propErr);
+                }
+            }
 
             return CodesysContext.RunOnPrimaryThread(() =>
             {
@@ -725,7 +1051,7 @@ namespace CodesysMcp
                     };
                 }
 
-                var changes = ApplyProjectMetadata(infoObj, company, title, version, defaultNamespace, author, description, released);
+                var changes = ApplyProjectMetadata(infoObj, company, title, version, defaultNamespace, author, description, released, properties);
                 var updatedMeta = ReadProjectMetadataSafe(proj);
                 return new SetProjectInfoResult
                 {

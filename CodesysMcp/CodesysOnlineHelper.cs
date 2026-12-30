@@ -426,6 +426,14 @@ namespace CodesysMcp
                     res.isLoggedIn = false;
                     res.applicationState = "Offline";
                     res.message = "Not logged in to any PLC or SoftPLC instance.";
+                    try
+                    {
+                        if (CodesysContext.IsInitialized)
+                        {
+                            InstanceRegistry.UpdateOnlineState(System.Diagnostics.Process.GetCurrentProcess().Id, res.isLoggedIn, res.applicationState);
+                        }
+                    }
+                    catch { }
                     return res;
                 }
 
@@ -494,6 +502,15 @@ namespace CodesysMcp
                     res.isLoggedIn = false;
                     res.message = "Failed to query PLC state: " + ex.Message;
                 }
+
+                try
+                {
+                    if (CodesysContext.IsInitialized)
+                    {
+                        InstanceRegistry.UpdateOnlineState(System.Diagnostics.Process.GetCurrentProcess().Id, res.isLoggedIn, res.applicationState);
+                    }
+                }
+                catch { }
 
                 return res;
             });

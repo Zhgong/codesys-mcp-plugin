@@ -140,6 +140,36 @@ namespace CodesysMcp
                 return false;
             }
 
+            if (string.Equals(toolName, "manage_library_download_servers", StringComparison.OrdinalIgnoreCase))
+            {
+                string dlAction = (args != null && args.ContainsKey("action") && args["action"] != null)
+                    ? args["action"].ToString().Trim()
+                    : "list";
+                if (string.IsNullOrEmpty(dlAction) || string.Equals(dlAction, "list", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+                reason = $"Tool 'manage_library_download_servers' with action='{dlAction}' is blocked because CODESYS MCP Server is running in read-only mode (CODESYS_MCP_READONLY=1).";
+                hints.Add("Call manage_library_download_servers with action='list' to inspect configured servers without modifying IDE options.");
+                return false;
+            }
+
+            if (string.Equals(toolName, "download_missing_libraries", StringComparison.OrdinalIgnoreCase))
+            {
+                bool dryRun = false;
+                if (args != null && args.ContainsKey("dry_run") && args["dry_run"] != null)
+                {
+                    try { dryRun = Convert.ToBoolean(args["dry_run"]); } catch { dryRun = false; }
+                }
+                if (dryRun)
+                {
+                    return true;
+                }
+                reason = "Tool 'download_missing_libraries' without 'dry_run=true' is blocked because CODESYS MCP Server is running in read-only mode (CODESYS_MCP_READONLY=1).";
+                hints.Add("Call download_missing_libraries with dry_run=true to list missing libraries without downloading or installing them.");
+                return false;
+            }
+
             string safeName = string.IsNullOrWhiteSpace(toolName) ? "<unknown>" : toolName;
             reason = $"Tool '{safeName}' is blocked because CODESYS MCP Server is running in read-only mode (CODESYS_MCP_READONLY=1).";
             hints.Add("Only tools annotated with readOnlyHint=true (e.g. get_project_info, get_project_tree, read_pou, search_code, read_variables) are permitted while read-only mode is active.");
@@ -560,7 +590,8 @@ namespace CodesysMcp
             {
                 case "open_project":
                     if (!args.ContainsKey("path")) throw new ArgumentException("Parameter 'path' is required.");
-                    return CodesysOperations.OpenProject(args["path"].ToString());
+                    bool openIgnoreLock = args.ContainsKey("ignore_lock") && args["ignore_lock"] != null && Convert.ToBoolean(args["ignore_lock"]);
+                    return CodesysOperations.OpenProject(args["path"].ToString(), openIgnoreLock);
 
                 case "create_project":
                     if (!args.ContainsKey("path") || string.IsNullOrWhiteSpace(args["path"]?.ToString()))
@@ -891,11 +922,17 @@ namespace CodesysMcp
                     return CodesysOperations.GetUiIndicatorStatus();
 
                 case "list_codesys_instances":
-                    var liveInstances = InstanceRegistry.ListLiveInstances(ServerBootstrap.ActivePipeName);
+                    if (CodesysContext.IsInitialized)
+                    {
+                        try { CodesysOnlineHelper.GetOnlineStatus(); } catch { }
+                    }
+                    var liveInstances = InstanceRegistry.ListLiveInstances(ServerBootstrap.ActivePipeName, includePipeScan: true);
+                    var discoveredPipes = InstanceRegistry.EnumerateActiveMcpPipes();
                     return new
                     {
                         activePipe = ServerBootstrap.ActivePipeName,
                         count = liveInstances.Count,
+                        discoveredPipes = discoveredPipes,
                         instances = liveInstances
                     };
 
@@ -1217,7 +1254,8 @@ namespace CodesysMcp
                     bool? clReleased = (args.ContainsKey("released") && args["released"] != null) ? (bool?)Convert.ToBoolean(args["released"]) : null;
                     string clTpl = args.ContainsKey("template") ? args["template"]?.ToString() : "empty";
                     bool clClose = !args.ContainsKey("close_existing") || args["close_existing"] == null || Convert.ToBoolean(args["close_existing"]);
-                    return CodesysOperations.CreateLibraryProject(clPath, clCompany, clTitle, clVersion, clNs, clAuthor, clDesc, clReleased, clTpl, clClose);
+                    var clProps = ParseOptionalObjectMap(args, "properties");
+                    return CodesysOperations.CreateLibraryProject(clPath, clCompany, clTitle, clVersion, clNs, clAuthor, clDesc, clReleased, clTpl, clClose, clProps);
 
                 case "set_project_info":
                     string spiCompany = args.ContainsKey("company") ? args["company"]?.ToString() : null;
@@ -1227,7 +1265,8 @@ namespace CodesysMcp
                     string spiAuthor = args.ContainsKey("author") ? args["author"]?.ToString() : null;
                     string spiDesc = args.ContainsKey("description") ? args["description"]?.ToString() : null;
                     bool? spiReleased = (args.ContainsKey("released") && args["released"] != null) ? (bool?)Convert.ToBoolean(args["released"]) : null;
-                    return CodesysOperations.SetProjectInfo(spiCompany, spiTitle, spiVersion, spiNs, spiAuthor, spiDesc, spiReleased);
+                    var spiProps = ParseOptionalObjectMap(args, "properties");
+                    return CodesysOperations.SetProjectInfo(spiCompany, spiTitle, spiVersion, spiNs, spiAuthor, spiDesc, spiReleased, spiProps);
 
                 case "check_all_pool_objects":
                     string capoMinSev = (args.ContainsKey("min_severity") && args["min_severity"] != null) ? args["min_severity"].ToString() : "Warning";
@@ -1602,6 +1641,66 @@ namespace CodesysMcp
                     bool sgSave = args.ContainsKey("save") && args["save"] != null && Convert.ToBoolean(args["save"]);
                     return CodesysOnlineHelper.SetDeviceGateway(sgDevName, sgGateway, sgIp, sgPort, sgAddress, sgTargetDevName, sgCreateIfMissing, sgSave);
 
+                case "save_project_archive":
+                    if (!args.ContainsKey("output_path") || string.IsNullOrWhiteSpace(args["output_path"]?.ToString()))
+                        throw new ArgumentException("Parameter 'output_path' is required.");
+                    string spaPath = args["output_path"].ToString();
+                    string spaComment = args.ContainsKey("comment") ? args["comment"]?.ToString() : null;
+                    List<string> spaAddFiles = null;
+                    if (args.ContainsKey("additional_files") && args["additional_files"] is System.Collections.IEnumerable spaAfEnum)
+                    {
+                        spaAddFiles = new List<string>();
+                        foreach (var item in spaAfEnum)
+                        {
+                            if (item != null && !string.IsNullOrWhiteSpace(item.ToString())) spaAddFiles.Add(item.ToString());
+                        }
+                    }
+                    List<string> spaInclude = null;
+                    if (args.ContainsKey("include_categories") && args["include_categories"] is System.Collections.IEnumerable spaIncEnum)
+                    {
+                        spaInclude = new List<string>();
+                        foreach (var item in spaIncEnum)
+                        {
+                            if (item != null && !string.IsNullOrWhiteSpace(item.ToString())) spaInclude.Add(item.ToString());
+                        }
+                    }
+                    List<string> spaExclude = null;
+                    if (args.ContainsKey("exclude_categories") && args["exclude_categories"] is System.Collections.IEnumerable spaExcEnum)
+                    {
+                        spaExclude = new List<string>();
+                        foreach (var item in spaExcEnum)
+                        {
+                            if (item != null && !string.IsNullOrWhiteSpace(item.ToString())) spaExclude.Add(item.ToString());
+                        }
+                    }
+                    bool spaSaveBefore = args.ContainsKey("save_before_archive") && args["save_before_archive"] != null && Convert.ToBoolean(args["save_before_archive"]);
+                    return CodesysOperations.SaveProjectArchive(spaPath, spaComment, spaAddFiles, spaInclude, spaExclude, spaSaveBefore);
+
+                case "extract_project_archive":
+                    if (!args.ContainsKey("archive_path") || string.IsNullOrWhiteSpace(args["archive_path"]?.ToString()))
+                        throw new ArgumentException("Parameter 'archive_path' is required.");
+                    if (!args.ContainsKey("target_dir") || string.IsNullOrWhiteSpace(args["target_dir"]?.ToString()))
+                        throw new ArgumentException("Parameter 'target_dir' is required.");
+                    string epaPath = args["archive_path"].ToString();
+                    string epaTargetDir = args["target_dir"].ToString();
+                    bool epaOverwrite = !args.ContainsKey("overwrite") || args["overwrite"] == null || Convert.ToBoolean(args["overwrite"]);
+                    bool epaCloseExisting = !args.ContainsKey("close_existing") || args["close_existing"] == null || Convert.ToBoolean(args["close_existing"]);
+                    bool epaOpenProject = !args.ContainsKey("open_project") || args["open_project"] == null || Convert.ToBoolean(args["open_project"]);
+                    bool epaInstallBundled = args.ContainsKey("install_bundled_items") && args["install_bundled_items"] != null && Convert.ToBoolean(args["install_bundled_items"]);
+                    string epaPassword = args.ContainsKey("password") ? args["password"]?.ToString() : null;
+                    return CodesysOperations.ExtractProjectArchive(epaPath, epaTargetDir, epaOverwrite, epaCloseExisting, epaPassword, epaOpenProject, epaInstallBundled);
+
+                case "manage_library_download_servers":
+                    string mldsAction = (args.ContainsKey("action") && args["action"] != null) ? args["action"].ToString() : "list";
+                    string mldsUrl = (args.ContainsKey("url") && args["url"] != null) ? args["url"].ToString() : null;
+                    return CodesysOperations.ManageLibraryDownloadServers(mldsAction, mldsUrl);
+
+                case "download_missing_libraries":
+                    string dmlScope = (args.ContainsKey("scope") && args["scope"] != null) ? args["scope"].ToString() : "all";
+                    bool dmlDryRun = args.ContainsKey("dry_run") && args["dry_run"] != null && Convert.ToBoolean(args["dry_run"]);
+                    string dmlAppName = (args.ContainsKey("application_name") && args["application_name"] != null) ? args["application_name"].ToString() : null;
+                    return CodesysOperations.DownloadMissingLibraries(dmlScope, dmlDryRun, dmlAppName);
+
                 case "reload_plugin":
                 case "hot_reload_dll":
                     string reloadDllPath = args.ContainsKey("dll_path") ? args["dll_path"]?.ToString() : null;
@@ -1612,6 +1711,29 @@ namespace CodesysMcp
                     string toolHint = McpFeedbackHelper.SuggestClosestTool(name, GetRegisteredToolNames());
                     throw new NotSupportedException($"Tool '{name}' is not recognized. Hint: {toolHint}");
             }
+        }
+
+        private static IDictionary<string, object> ParseOptionalObjectMap(Dictionary<string, object> args, string paramName)
+        {
+            if (args == null || !args.ContainsKey(paramName) || args[paramName] == null)
+            {
+                return null;
+            }
+            if (args[paramName] is IDictionary<string, object> typed)
+            {
+                return typed;
+            }
+            if (args[paramName] is System.Collections.IDictionary rawDict)
+            {
+                var result = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+                foreach (System.Collections.DictionaryEntry entry in rawDict)
+                {
+                    if (entry.Key == null) continue;
+                    result[entry.Key.ToString()] = entry.Value;
+                }
+                return result;
+            }
+            throw new ArgumentException($"Parameter '{paramName}' must be a JSON object.");
         }
     }
 }

@@ -259,7 +259,9 @@ namespace CodesysMcp
                         ideProfile = env.ideProfile,
                         uiMode = env.uiMode,
                         projectName = projName,
-                        projectPath = projPath
+                        projectPath = projPath,
+                        isLoggedIn = false,
+                        plcApplicationState = "Offline"
                     });
                 }
                 catch { }

@@ -74,7 +74,20 @@ namespace CodesysMcp
                 { "scan_network", "get_device_gateway(scan_network=true)" },
                 { "configure_device_gateway", "set_device_gateway(ip_address=\"127.0.0.1\")" },
                 { "set_gateway", "set_device_gateway(ip_address=\"127.0.0.1\")" },
-                { "set_active_path", "set_device_gateway(ip_address=\"127.0.0.1\")" }
+                { "set_active_path", "set_device_gateway(ip_address=\"127.0.0.1\")" },
+                { "export_project_archive", "save_project_archive(output_path=\"...\")" },
+                { "create_project_archive", "save_project_archive(output_path=\"...\")" },
+                { "archive_project", "save_project_archive(output_path=\"...\")" },
+                { "open_project_archive", "extract_project_archive(archive_path=\"...\", target_dir=\"...\")" },
+                { "unpack_project_archive", "extract_project_archive(archive_path=\"...\", target_dir=\"...\")" },
+                { "discover_mcp_pipes", "list_codesys_instances()" },
+                { "list_mcp_pipes", "list_codesys_instances()" },
+                { "list_library_download_servers", "manage_library_download_servers(action=\"list\")" },
+                { "add_library_download_server", "manage_library_download_servers(action=\"add\", url=\"...\")" },
+                { "remove_library_download_server", "manage_library_download_servers(action=\"remove\", url=\"...\")" },
+                { "library_download_servers", "manage_library_download_servers(action=\"list\")" },
+                { "install_missing_libraries", "download_missing_libraries()" },
+                { "resolve_missing_libraries", "download_missing_libraries()" }
             };
 
         public static string SuggestClosestTool(string unknownTool, IEnumerable<string> registeredTools)

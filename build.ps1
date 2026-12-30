@@ -137,6 +137,8 @@ if ($common) {
         (Join-Path $framework "mscorlib.dll"),
         (Join-Path $framework "System.dll"),
         (Join-Path $framework "System.Core.dll"),
+        (Join-Path $framework "System.IO.Compression.dll"),
+        (Join-Path $framework "System.IO.Compression.FileSystem.dll"),
         (Join-Path $framework "System.Drawing.dll"),
         (Join-Path $framework "System.Web.Extensions.dll"),
         (Join-Path $framework "System.Windows.Forms.dll"),
