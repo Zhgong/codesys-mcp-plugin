@@ -660,7 +660,7 @@ namespace CodesysMcp
             }, 120000);
         }
 
-        public static ProjectInfoResult OpenProject(string projectPath)
+        public static ProjectInfoResult OpenProject(string projectPath, bool ignoreLock = false)
         {
             return CodesysContext.RunOnPrimaryThread(() =>
             {
@@ -672,6 +672,23 @@ namespace CodesysMcp
 
                 if (CodesysContext.Projects == null)
                     throw new InvalidOperationException("CodesysContext.Projects is not initialized.");
+
+                var lockInfo = ProjectLockHelper.InspectProjectLock(
+                    projectPath,
+                    currentOpenProjectPath: CodesysContext.PrimaryProject?.path);
+                if (lockInfo.lockedByCurrentInstance)
+                {
+                    var curInfo = GetProjectInfo();
+                    if (curInfo != null)
+                    {
+                        curInfo.hints.Add("Project is already open in this CODESYS instance; skipped redundant Projects.open() to avoid self-lock modal dialog.");
+                    }
+                    return curInfo;
+                }
+                if (!ignoreLock && lockInfo.isLocked)
+                {
+                    throw new InvalidOperationException(ProjectLockHelper.FormatLockErrorMessage(lockInfo));
+                }
 
                 using (new DeviceLogonWatchdog(
                     DeviceLogonWatchdog.GetCurrentThreadId(),

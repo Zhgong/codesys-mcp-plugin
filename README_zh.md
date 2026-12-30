@@ -75,7 +75,7 @@ codesys-mcp-plugin/
 │   ├── CodesysOperations.Visu.Edit.cs   # 原生 Visu 创建/增量编辑与预防性诊断分析器
 │   ├── WebVisuScreenshotHelper.cs       # 纯 C# 零依赖无头 Edge/Chrome CDP 截图引擎
 │   ├── McpServer.cs                     # Windows 多实例命名管道全双工 JSON-RPC 2.0 服务端引擎
-│   ├── McpServer.Schemas.cs             # 全部 84 项已注册 MCP 工具 Schema 定义与参数校验
+│   ├── McpServer.Schemas.cs             # 全部 88 项已注册 MCP 工具 Schema 定义与参数校验
 │   ├── CodesysEditorBufferHelper.cs     # IDE 未保存 ST/宣言区编辑框内存缓冲区反射读取器
 │   ├── SourceMirrorHelper.cs            # 单向 .st 序列化器、SHA-256 差异防抖与 Git 集成
 │   ├── CodesysOnlineHelper.cs           # PLC 在线登录、运行控制与拓扑巡检
@@ -377,17 +377,17 @@ powershell -ExecutionPolicy Bypass -File run_tests.ps1
 
 ---
 
-## 📊 E2E 版本兼容性与可靠性矩阵 (v1.18.0)
+## 📊 E2E 版本兼容性与可靠性矩阵 (v1.19.0)
 
-### 当前基线 (v1.18.0)
-- **核心更新**：新增设备网关与活动通信路径自动化（`get_device_gateway` #83、`set_device_gateway` #84、`create_project` `configure_local_gateway`、`plc_login` `[GatewayHint]`，`#62`），修复 Visu 原生创建主线程超时动态缩放与回退诊断信息保留（`#61`）。
-- **已注册工具**：共 **84** 个（**32** 个只读，另 `configure_softmotion` 与 `manage_softplc` 的 `action="status"` 支持只读模式）。
-- **测试基线**：**303 项 C# 单元与隔离双 `AppDomain`（`3.5.20.50` / `3.5.22.20`）真 DLL 契约测试 + 24 项 Python 测试 PASS**。
-- **历史变更**：完整发版记录（`v1.9.0`–`v1.18.0`）请参阅 [CHANGELOG.md](CHANGELOG.md)。
+### 当前基线 (v1.19.0)
+- **核心更新**：新增无头 `.projectarchive` 归档打包与解包（`save_project_archive` #85、`extract_project_archive` #86，`#69`）、工程 `.~u` 锁预检与活跃 `codesys_mcp_pipe*` 管道发现（`#64`）、自定义 `Project Information -> Properties`（`DocFormat="reStructuredText"`、`Placeholder`，`#70`），以及库下载服务器管理与缺失库无弹窗下载（`manage_library_download_servers` #87、`download_missing_libraries` #88，`#63`）。
+- **已注册工具**：共 **88** 个（**32** 个只读，另 `configure_softmotion`、`manage_softplc`、`manage_library_download_servers`、`download_missing_libraries` 支持条件只读模式）。
+- **测试基线**：**322 项 C# 单元与隔离双 `AppDomain`（`3.5.20.50` / `3.5.22.20`）真 DLL 契约测试 + 24 项 Python 测试 PASS**。
+- **历史变更**：完整发版记录（`v1.9.0`–`v1.19.0`）请参阅 [CHANGELOG.md](CHANGELOG.md)。
 
 | 功能模块 | 工具数 | `3.5.20.50` (`CODESYS V3.5 SP20 Patch 5`) | `3.5.22.20` (`CODESYS V3.5 SP22 Patch 2`) |
 | :--- | :---: | :---: | :---: |
-| 1. 工程、任务与库生命周期管理 | 18 | PASS (契约 + 离线/IDE*) | PASS (18/18, 100%) |
+| 1. 工程、任务与库生命周期管理 | 22 | PASS (契约 + 离线/IDE*) | PASS (22/22, 100%) |
 | 2. 代码读写、组织、搜索、对比与镜像 | 18 | PASS (契约 + 离线/IDE*) | PASS (18/18, 100%) |
 | 3. 编译诊断与 IDE 消息 | 4 | PASS (4/4, 100%) | PASS (4/4, 100%) |
 | 4. 设备树与 SoftMotion 自动化 | 5 | PASS (双 AppDomain 契约*) | PASS (5/5, 100%) |
@@ -396,7 +396,7 @@ powershell -ExecutionPolicy Bypass -File run_tests.ps1
 | 7. 实时 Trace 示波器 | 4 | PASS (4/4, 100%) | PASS (4/4, 100%) |
 | 8. 日志系统与遥测诊断 | 5 | PASS (离线/IDE*) | PASS (5/5, 100%) |
 | 9. Visu (HMI/WebVisu)、IDE 状态栏、多实例与热更新 | 13 | PASS (契约 + 离线/IDE*) | PASS (13/13, 100%) |
-| **总计** | **84** | **PASS (契约 + 离线/IDE*)** | **PASS (84/84, 100%)** |
+| **总计** | **88** | **PASS (契约 + 离线/IDE*)** | **PASS (88/88, 100%)** |
 
 > `*` 已在 `CODESYS 3.5.22.20` + `CODESYS Control Win V3 x64` SoftPLC 在线环境完成端到端实测（零弹窗）；`CODESYS 3.5.20.50` 持续通过隔离双 `AppDomain` 真 DLL 契约测试与离线/IDE 套件验证。
 

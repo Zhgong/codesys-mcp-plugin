@@ -22,6 +22,7 @@ namespace CodesysMcp
         public static object Online { get; private set; }
         public static ILibManager LibraryManager { get; private set; }
         public static IScriptDeviceRepository DeviceRepository { get; private set; }
+        public static IScriptProjectArchiveCategories ArchiveCategories { get; private set; }
         public static object RawSystem => _rawSystem;
         private static object _rawSystem;
         private static Thread _primaryThread;
@@ -40,6 +41,11 @@ namespace CodesysMcp
         public static void SetDeviceRepositoryForTesting(IScriptDeviceRepository repository)
         {
             DeviceRepository = repository;
+        }
+
+        public static void SetArchiveCategoriesForTesting(IScriptProjectArchiveCategories categories)
+        {
+            ArchiveCategories = categories;
         }
 
         public static void Initialize(object projectsObj, object systemObj, object onlineObj = null)
@@ -185,6 +191,88 @@ namespace CodesysMcp
                     {
                         DeviceRepository = created;
                         try { AppDomain.CurrentDomain.SetData("CodesysMcp_DeviceRepository", created); } catch { }
+                        return created;
+                    }
+                }
+            }
+            catch { }
+
+            return null;
+        }
+
+        public static IScriptProjectArchiveCategories ResolveArchiveCategories()
+        {
+            if (ArchiveCategories != null)
+            {
+                return ArchiveCategories;
+            }
+
+            try
+            {
+                var fromDomain = AppDomain.CurrentDomain.GetData("CodesysMcp_ArchiveCategories") as IScriptProjectArchiveCategories;
+                if (fromDomain != null)
+                {
+                    ArchiveCategories = fromDomain;
+                    return fromDomain;
+                }
+            }
+            catch { }
+
+            // 1. Inspect Projects object fields for an IScriptDriverProjects2 or ArchiveCategories provider
+            try
+            {
+                if (Projects != null)
+                {
+                    Type pt = Projects.GetType();
+                    while (pt != null && pt != typeof(object))
+                    {
+                        foreach (var f in pt.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+                        {
+                            object val = null;
+                            try { val = f.GetValue(Projects); } catch { }
+                            if (val == null) continue;
+                            if (val is IScriptProjectArchiveCategories directCats)
+                            {
+                                ArchiveCategories = directCats;
+                                try { AppDomain.CurrentDomain.SetData("CodesysMcp_ArchiveCategories", directCats); } catch { }
+                                return directCats;
+                            }
+                            if (val is IScriptDriverProjects2 drv2 && drv2.ArchiveCategories != null)
+                            {
+                                ArchiveCategories = drv2.ArchiveCategories;
+                                try { AppDomain.CurrentDomain.SetData("CodesysMcp_ArchiveCategories", drv2.ArchiveCategories); } catch { }
+                                return drv2.ArchiveCategories;
+                            }
+                        }
+                        pt = pt.BaseType;
+                    }
+                }
+            }
+            catch { }
+
+            // 2. Dynamic hot-reload resolution via ScriptDriverProjects.plugin.dll
+            try
+            {
+                Type catsType = null;
+                foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
+                {
+                    string asmName = null;
+                    try { asmName = asm.GetName().Name; } catch { }
+                    if (string.IsNullOrEmpty(asmName)) continue;
+                    if (asmName.IndexOf("ScriptDriverProjects", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        catsType = asm.GetType("_3S.CoDeSys.ScriptDriverProjects.ScriptProjectArchiveCategories", false);
+                        if (catsType != null) break;
+                    }
+                }
+
+                if (catsType != null)
+                {
+                    var created = Activator.CreateInstance(catsType, true) as IScriptProjectArchiveCategories;
+                    if (created != null)
+                    {
+                        ArchiveCategories = created;
+                        try { AppDomain.CurrentDomain.SetData("CodesysMcp_ArchiveCategories", created); } catch { }
                         return created;
                     }
                 }

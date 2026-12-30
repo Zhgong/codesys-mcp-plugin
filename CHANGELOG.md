@@ -2,6 +2,26 @@
 
 All notable changes to the `codesys-mcp-plugin` (CODESYS Native C# Stdio MCP Server) project will be documented in this file.
 
+## [1.19.0] - 2026-12-30
+
+### Added
+- **Headless Project Archive Packaging (`CodesysOperations.Archive.cs`, Tools #85–#86, #69)**:
+  - Added **`save_project_archive`** (Tool #85): uses official `IScriptProject8.save_archive` with `IScriptDriverProjects2.ArchiveCategories` (`ScriptProjectArchiveCategories` fallback) and supports `include_categories`, `exclude_categories`, `comment`, `additional_files`, and `save_before_archive`.
+  - Added **`extract_project_archive`** (Tool #86): defaults to fast ZIP extraction (`install_bundled_items=false`, skips `{guid}/...` repository payloads, includes ZIP path-traversal guard) followed by `Projects.open(...)`. Opt-in `install_bundled_items=true` invokes `IScriptProjects.open_archive` for clean machines.
+  - Backed by unit tests and isolated dual-`AppDomain` (`3.5.20.50` / `3.5.22.20`) real-DLL contract test (`CodesysMcpTests/ProjectArchiveTests.cs`).
+- **Project File Lock Pre-check & Active MCP Pipe Discovery (`ProjectLockHelper.cs`, `InstanceRegistry.cs`, `CodesysMcpCli`, #64)**:
+  - Added non-intrusive `.~u` lock file parsing, same-instance re-open guard (idempotent return instead of self-lock modal dialog), `InstanceRegistry` cross-check, and OS file lock sharing-violation detection in **`open_project`** (with optional `ignore_lock=false`). Dead-PID stale locks are allowed automatically.
+  - Enhanced **`list_codesys_instances`** and CLI (`--list-instances` / `--discover-pipes`) with live `\\.\pipe\codesys_mcp_pipe*` OS pipe enumeration, `pipeReachable`, `discoveredFromPipeScan`, `isLoggedIn`, and `plcApplicationState`.
+- **Custom Project Information Properties (`CodesysOperations.Library.cs`, #70)**:
+  - Added optional `properties` object parameter to **`create_library_project`** and **`set_project_info`** backed by official `IScriptProjectInfoObject.values` (`IDictionary<string, object>`), supporting plain `string`/`bool`/`int`, `null` removal, typed `{"type": "string|bool|int|version", "value": ...}` descriptors, and automatic `System.Version` parsing for `CompiledLibraryCompatibilityVersion` / `Version` (e.g. `DocFormat="reStructuredText"`, `Placeholder`, `IsEndUserLibrary`).
+  - Exposed custom properties in **`get_project_info`** (`projectMetadata.properties`).
+- **Library Download Servers & Missing Library Download (`CodesysOperations.LibraryDownload.cs`, Tools #87–#88, #63)**:
+  - Added **`manage_library_download_servers`** (Tool #87): manages `LibraryDownloadOptionsHelper` (`list`, `add`, `remove`, `enable`, `disable`); `action="list"` is allowed in Read-Only Mode.
+  - Added **`download_missing_libraries`** (Tool #88): unwraps `ScriptLibManObject.GetReadable()`, detects missing libraries via `LibManObject.CollectUnavailableLibraries()`, and invokes `LibraryDownloadManager.Download(ILibraryDownloadItem[], IProgressCallback)` headlessly via a dynamic `RealProxy` progress callback (`dry_run=true` allowed in Read-Only Mode).
+  - Backed by unit tests and isolated dual-`AppDomain` (`3.5.20.50` / `3.5.22.20`) real-DLL contract test (`CodesysMcpTests/LibraryDownloadTests.cs`).
+
+Total registered MCP tools: **88** (32 read-only, plus conditional read-only on `configure_softmotion`, `manage_softplc`, `manage_library_download_servers`, and `download_missing_libraries`). Automated test suite: **322 C# + 24 Python PASS**.
+
 ## [1.18.0] - 2026-12-29
 
 ### Added

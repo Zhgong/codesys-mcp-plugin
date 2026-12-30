@@ -10,8 +10,8 @@ using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 
 [assembly: AssemblyTitle("CodesysMcpCli")]
-[assembly: AssemblyVersion("1.18.0.0")]
-[assembly: AssemblyFileVersion("1.18.0.0")]
+[assembly: AssemblyVersion("1.19.0.0")]
+[assembly: AssemblyFileVersion("1.19.0.0")]
 
 namespace CodesysMcpCli
 {
@@ -181,6 +181,10 @@ namespace CodesysMcpCli
             public string uiMode { get; set; }
             public string projectName { get; set; }
             public string projectPath { get; set; }
+            public bool isLoggedIn { get; set; }
+            public string plcApplicationState { get; set; }
+            public bool pipeReachable { get; set; }
+            public bool discoveredFromPipeScan { get; set; }
             public string startedAtUtc { get; set; }
             public string updatedAtUtc { get; set; }
             public bool isCurrent { get; set; }
@@ -214,27 +218,89 @@ namespace CodesysMcpCli
             }
         }
 
+        private static List<string> EnumerateActiveMcpPipes(string prefix = DefaultPipeName)
+        {
+            var result = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                foreach (var p in Directory.GetFiles(@"\\.\pipe\"))
+                {
+                    if (string.IsNullOrWhiteSpace(p)) continue;
+                    string name = p.Trim();
+                    const string pipePrefix = @"\\.\pipe\";
+                    if (name.StartsWith(pipePrefix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        name = name.Substring(pipePrefix.Length);
+                    }
+                    if (!name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (seen.Add(name))
+                    {
+                        result.Add(name);
+                    }
+                }
+                result.Sort(StringComparer.OrdinalIgnoreCase);
+            }
+            catch { }
+            return result;
+        }
+
         private static List<CliInstanceRecord> LoadLiveInstances(string currentPipe = null)
         {
             var live = new List<CliInstanceRecord>();
+            var activePipes = new HashSet<string>(EnumerateActiveMcpPipes(), StringComparer.OrdinalIgnoreCase);
+            var knownPipes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             string path = ResolveInstancesFilePath();
-            if (!File.Exists(path)) return live;
-            try
+            if (File.Exists(path))
             {
-                var serializer = new JavaScriptSerializer();
-                string raw = File.ReadAllText(path, new UTF8Encoding(false));
-                if (string.IsNullOrWhiteSpace(raw)) return live;
-                var parsed = serializer.Deserialize<List<CliInstanceRecord>>(raw);
-                if (parsed == null) return live;
-                foreach (var rec in parsed)
+                try
                 {
-                    if (rec == null || string.IsNullOrWhiteSpace(rec.pipeName) || !IsPidAlive(rec.pid)) continue;
-                    rec.isCurrent = !string.IsNullOrEmpty(currentPipe) &&
-                                    string.Equals(rec.pipeName, currentPipe, StringComparison.OrdinalIgnoreCase);
-                    live.Add(rec);
+                    var serializer = new JavaScriptSerializer();
+                    string raw = File.ReadAllText(path, new UTF8Encoding(false));
+                    if (!string.IsNullOrWhiteSpace(raw))
+                    {
+                        var parsed = serializer.Deserialize<List<CliInstanceRecord>>(raw);
+                        if (parsed != null)
+                        {
+                            foreach (var rec in parsed)
+                            {
+                                if (rec == null || string.IsNullOrWhiteSpace(rec.pipeName) || !IsPidAlive(rec.pid)) continue;
+                                rec.isCurrent = !string.IsNullOrEmpty(currentPipe) &&
+                                                string.Equals(rec.pipeName, currentPipe, StringComparison.OrdinalIgnoreCase);
+                                if (string.IsNullOrWhiteSpace(rec.plcApplicationState))
+                                {
+                                    rec.plcApplicationState = "Offline";
+                                }
+                                rec.pipeReachable = activePipes.Contains(rec.pipeName);
+                                knownPipes.Add(rec.pipeName);
+                                live.Add(rec);
+                            }
+                        }
+                    }
                 }
+                catch { }
             }
-            catch { }
+
+            foreach (var pipeName in activePipes)
+            {
+                if (knownPipes.Contains(pipeName)) continue;
+                int parsedPid = 0;
+                int underscoreIdx = pipeName.LastIndexOf('_');
+                if (underscoreIdx > 0 && underscoreIdx + 1 < pipeName.Length)
+                {
+                    int.TryParse(pipeName.Substring(underscoreIdx + 1), out parsedPid);
+                }
+                live.Add(new CliInstanceRecord
+                {
+                    pid = parsedPid,
+                    pipeName = pipeName,
+                    plcApplicationState = "Unknown",
+                    pipeReachable = true,
+                    discoveredFromPipeScan = true,
+                    isCurrent = !string.IsNullOrEmpty(currentPipe) &&
+                                string.Equals(pipeName, currentPipe, StringComparison.OrdinalIgnoreCase)
+                });
+            }
             return live;
         }
 
@@ -252,7 +318,7 @@ namespace CodesysMcpCli
             {
                 foreach (var a in args)
                 {
-                    if (a == "--list-instances")
+                    if (a == "--list-instances" || a == "--discover-pipes")
                     {
                         var serializer = new JavaScriptSerializer();
                         var list = LoadLiveInstances();

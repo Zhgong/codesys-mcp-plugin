@@ -76,7 +76,7 @@ codesys-mcp-plugin/
 │   ├── CodesysOperations.Visu.Edit.cs   # Native Visu create/edit & preventive diagnostics analyzer
 │   ├── WebVisuScreenshotHelper.cs       # Pure C# zero-dependency headless Edge/Chrome CDP screenshot
 │   ├── McpServer.cs                     # Multi-instance Named Pipe JSON-RPC 2.0 protocol engine
-│   ├── McpServer.Schemas.cs             # Registered MCP tool definitions (84 tools) & dispatch schemas
+│   ├── McpServer.Schemas.cs             # Registered MCP tool definitions (88 tools) & dispatch schemas
 │   ├── CodesysEditorBufferHelper.cs     # Reflection reader for live unsaved ST/declaration editor buffers
 │   ├── SourceMirrorHelper.cs            # One-way .st serializer, SHA-256 diff guard & Git integration
 │   ├── CodesysOnlineHelper.cs           # Online PLC login, control & topology inspection
@@ -377,17 +377,17 @@ powershell -ExecutionPolicy Bypass -File run_tests.ps1
 
 ---
 
-## 📊 E2E Compatibility & Reliability Matrix (v1.18.0)
+## 📊 E2E Compatibility & Reliability Matrix (v1.19.0)
 
-### Current Baseline (v1.18.0)
-- **Highlights**: Added device Gateway & active communication path automation (`get_device_gateway` #83, `set_device_gateway` #84, `create_project` `configure_local_gateway`, `plc_login` `[GatewayHint]`, `#62`) and fixed Visualization native creation primary-thread timeout scaling & fallback error preservation (`#61`).
-- **Registered Tools**: **84** total (**32** read-only, plus conditional read-only `action="status"` on `configure_softmotion` and `manage_softplc`).
-- **Test Baseline**: **303 C# unit & isolated dual-`AppDomain` (`3.5.20.50` / `3.5.22.20`) real-DLL contract tests + 24 Python tests PASS**.
-- **Release History**: See [CHANGELOG.md](CHANGELOG.md) for full release-by-release notes (`v1.9.0`–`v1.18.0`).
+### Current Baseline (v1.19.0)
+- **Highlights**: Added headless `.projectarchive` packaging (`save_project_archive` #85, `extract_project_archive` #86, `#69`), project `.~u` lock pre-check & live `codesys_mcp_pipe*` OS pipe discovery (`#64`), custom `Project Information -> Properties` (`DocFormat="reStructuredText"`, `Placeholder`, `#70`), and Library Download servers + missing library download (`manage_library_download_servers` #87, `download_missing_libraries` #88, `#63`).
+- **Registered Tools**: **88** total (**32** read-only, plus conditional read-only on `configure_softmotion`, `manage_softplc`, `manage_library_download_servers`, and `download_missing_libraries`).
+- **Test Baseline**: **322 C# unit & isolated dual-`AppDomain` (`3.5.20.50` / `3.5.22.20`) real-DLL contract tests + 24 Python tests PASS**.
+- **Release History**: See [CHANGELOG.md](CHANGELOG.md) for full release-by-release notes (`v1.9.0`–`v1.19.0`).
 
 | Functional Category | Tools | `3.5.20.50` (`CODESYS V3.5 SP20 Patch 5`) | `3.5.22.20` (`CODESYS V3.5 SP22 Patch 2`) |
 | :--- | :---: | :---: | :---: |
-| 1. Project, Tasks & Libraries Lifecycle | 18 | PASS (Contract + Offline/IDE*) | PASS (18/18, 100%) |
+| 1. Project, Tasks & Libraries Lifecycle | 22 | PASS (Contract + Offline/IDE*) | PASS (22/22, 100%) |
 | 2. Code Editing, Organization, Search, Diff & Mirror | 18 | PASS (Contract + Offline/IDE*) | PASS (18/18, 100%) |
 | 3. Compilation & IDE Diagnostics | 4 | PASS (4/4, 100%) | PASS (4/4, 100%) |
 | 4. Device Tree & SoftMotion Automation | 5 | PASS (Dual-AppDomain Contract*) | PASS (5/5, 100%) |
@@ -396,7 +396,7 @@ powershell -ExecutionPolicy Bypass -File run_tests.ps1
 | 7. Real-Time Trace Engine | 4 | PASS (4/4, 100%) | PASS (4/4, 100%) |
 | 8. Logging & Telemetry | 5 | PASS (Offline/IDE*) | PASS (5/5, 100%) |
 | 9. Visu (HMI/WebVisu), IDE UI, Multi-Instance & Hot-Reload | 13 | PASS (Contract + Offline/IDE*) | PASS (13/13, 100%) |
-| **Total** | **84** | **PASS (Contract + Offline/IDE*)** | **PASS (84/84, 100%)** |
+| **Total** | **88** | **PASS (Contract + Offline/IDE*)** | **PASS (88/88, 100%)** |
 
 > `*` Verified end-to-end on `CODESYS 3.5.22.20` with live `CODESYS Control Win V3 x64` SoftPLC (`0` popups). `CODESYS 3.5.20.50` is continuously verified via isolated dual-`AppDomain` real-DLL contract tests alongside offline/IDE suites.
 

@@ -18,6 +18,10 @@ namespace CodesysMcp
         public string uiMode { get; set; }
         public string projectName { get; set; }
         public string projectPath { get; set; }
+        public bool isLoggedIn { get; set; }
+        public string plcApplicationState { get; set; }
+        public bool pipeReachable { get; set; }
+        public bool discoveredFromPipeScan { get; set; }
         public string startedAtUtc { get; set; }
         public string updatedAtUtc { get; set; }
         public bool isCurrent { get; set; }
@@ -28,8 +32,49 @@ namespace CodesysMcp
         private const string RegistryMutexName = "Local\\CodesysMcp_InstanceRegistry";
         private static readonly object _inProcessLock = new object();
         private static readonly JavaScriptSerializer _json = new JavaScriptSerializer();
+        private static int _lastOnlinePid;
+        private static bool _lastOnlineLoggedIn;
+        private static string _lastOnlineAppState;
 
         public static Func<int, bool> ProcessAliveCheckerForTesting { get; set; }
+        public static Func<IEnumerable<string>> ActivePipeEnumeratorForTesting { get; set; }
+
+        public static List<string> EnumerateActiveMcpPipes(string prefix = McpServer.DefaultPipeName)
+        {
+            var result = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string filter = string.IsNullOrWhiteSpace(prefix) ? McpServer.DefaultPipeName : prefix.Trim();
+            try
+            {
+                IEnumerable<string> rawPipes = ActivePipeEnumeratorForTesting != null
+                    ? ActivePipeEnumeratorForTesting()
+                    : Directory.GetFiles(@"\\.\pipe\");
+                if (rawPipes != null)
+                {
+                    foreach (var p in rawPipes)
+                    {
+                        if (string.IsNullOrWhiteSpace(p)) continue;
+                        string name = p.Trim();
+                        const string pipePrefix = @"\\.\pipe\";
+                        if (name.StartsWith(pipePrefix, StringComparison.OrdinalIgnoreCase))
+                        {
+                            name = name.Substring(pipePrefix.Length);
+                        }
+                        if (!name.StartsWith(filter, StringComparison.OrdinalIgnoreCase)) continue;
+                        if (seen.Add(name))
+                        {
+                            result.Add(name);
+                        }
+                    }
+                }
+                result.Sort(StringComparer.OrdinalIgnoreCase);
+            }
+            catch
+            {
+                return new List<string>();
+            }
+            return result;
+        }
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern bool WaitNamedPipeW(string lpNamedPipeName, uint nTimeOut);
@@ -93,7 +138,7 @@ namespace CodesysMcp
 
             if (trimmed.Length == 0 || string.Equals(trimmed, McpServer.DefaultPipeName, StringComparison.OrdinalIgnoreCase))
             {
-                var live = ListLiveInstances();
+                var live = ListLiveInstances(includePipeScan: false);
                 bool takenByOtherRecord = false;
                 foreach (var rec in live)
                 {
@@ -156,6 +201,56 @@ namespace CodesysMcp
             });
         }
 
+        public static void UpdateOnlineState(int pid, bool isLoggedIn, string plcApplicationState)
+        {
+            if (pid <= 0) return;
+            string normalizedState = string.IsNullOrWhiteSpace(plcApplicationState) ? "Offline" : plcApplicationState.Trim();
+            lock (_inProcessLock)
+            {
+                if (_lastOnlinePid == pid &&
+                    _lastOnlineLoggedIn == isLoggedIn &&
+                    string.Equals(_lastOnlineAppState, normalizedState, StringComparison.Ordinal))
+                {
+                    return;
+                }
+            }
+
+            WithRegistryLock(() =>
+            {
+                string path = ResolveRegistryPath();
+                var list = ReadAndPruneUnlocked(path, out bool dirty);
+                foreach (var rec in list)
+                {
+                    if (rec != null && rec.pid == pid)
+                    {
+                        if (rec.isLoggedIn != isLoggedIn ||
+                            !string.Equals(rec.plcApplicationState, normalizedState, StringComparison.Ordinal))
+                        {
+                            rec.isLoggedIn = isLoggedIn;
+                            rec.plcApplicationState = normalizedState;
+                            rec.updatedAtUtc = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ");
+                            dirty = true;
+                        }
+                        break;
+                    }
+                }
+                if (dirty) WriteUnlocked(path, list);
+                _lastOnlinePid = pid;
+                _lastOnlineLoggedIn = isLoggedIn;
+                _lastOnlineAppState = normalizedState;
+            });
+        }
+
+        public static void ResetOnlineStateCacheForTesting()
+        {
+            lock (_inProcessLock)
+            {
+                _lastOnlinePid = 0;
+                _lastOnlineLoggedIn = false;
+                _lastOnlineAppState = null;
+            }
+        }
+
         public static void UnregisterInstance(int pid)
         {
             if (pid <= 0) return;
@@ -169,7 +264,7 @@ namespace CodesysMcp
             });
         }
 
-        public static List<CodesysInstanceRecord> ListLiveInstances(string currentPipeName = null)
+        public static List<CodesysInstanceRecord> ListLiveInstances(string currentPipeName = null, bool includePipeScan = true)
         {
             List<CodesysInstanceRecord> result = new List<CodesysInstanceRecord>();
             WithRegistryLock(() =>
@@ -180,11 +275,50 @@ namespace CodesysMcp
                 {
                     WriteUnlocked(path, list);
                 }
+
+                var activePipes = includePipeScan
+                    ? new HashSet<string>(EnumerateActiveMcpPipes(), StringComparer.OrdinalIgnoreCase)
+                    : null;
+                var knownPipes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
                 foreach (var rec in list)
                 {
                     rec.isCurrent = !string.IsNullOrEmpty(currentPipeName) &&
                                     string.Equals(rec.pipeName, currentPipeName, StringComparison.OrdinalIgnoreCase);
+                    if (string.IsNullOrWhiteSpace(rec.plcApplicationState))
+                    {
+                        rec.plcApplicationState = "Offline";
+                    }
+                    if (includePipeScan)
+                    {
+                        rec.pipeReachable = activePipes.Contains(rec.pipeName);
+                        knownPipes.Add(rec.pipeName);
+                    }
                     result.Add(rec);
+                }
+
+                if (includePipeScan && activePipes != null)
+                {
+                    foreach (var pipeName in activePipes)
+                    {
+                        if (knownPipes.Contains(pipeName)) continue;
+                        int parsedPid = 0;
+                        int underscoreIdx = pipeName.LastIndexOf('_');
+                        if (underscoreIdx > 0 && underscoreIdx + 1 < pipeName.Length)
+                        {
+                            int.TryParse(pipeName.Substring(underscoreIdx + 1), out parsedPid);
+                        }
+                        result.Add(new CodesysInstanceRecord
+                        {
+                            pid = parsedPid,
+                            pipeName = pipeName,
+                            plcApplicationState = "Unknown",
+                            pipeReachable = true,
+                            discoveredFromPipeScan = true,
+                            isCurrent = !string.IsNullOrEmpty(currentPipeName) &&
+                                        string.Equals(pipeName, currentPipeName, StringComparison.OrdinalIgnoreCase)
+                        });
+                    }
                 }
             });
             return result;
