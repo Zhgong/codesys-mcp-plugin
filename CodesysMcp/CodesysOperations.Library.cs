@@ -86,6 +86,7 @@ namespace CodesysMcp
         public string defaultNamespace { get; set; }
         public bool overwrite { get; set; }
         public bool compiledExported { get; set; }
+        public LibDocInstallInfo libDoc { get; set; }
         public List<LibraryRepositoryInfo> repositories { get; set; } = new List<LibraryRepositoryInfo>();
         public string message { get; set; }
         public List<string> hints { get; set; } = new List<string>();
@@ -1250,7 +1251,8 @@ namespace CodesysMcp
             string repository = null,
             bool overwrite = true,
             bool compiled = true,
-            bool checkBeforeExport = true)
+            bool checkBeforeExport = true,
+            string libdocPath = null)
         {
             string explicitPath = string.IsNullOrWhiteSpace(filePath) ? null : filePath.Trim();
             if (explicitPath != null)
@@ -1261,6 +1263,12 @@ namespace CodesysMcp
                     throw new ArgumentException($"Invalid library file extension for '{explicitPath}'. Expected '.library' or '.compiled-library'.");
                 if (!File.Exists(explicitPath))
                     throw new FileNotFoundException($"Library file not found: '{explicitPath}'.");
+            }
+
+            string explicitLibDoc = string.IsNullOrWhiteSpace(libdocPath) ? null : libdocPath.Trim();
+            if (explicitLibDoc != null)
+            {
+                ValidateLibDocSource(explicitLibDoc);
             }
 
             return CodesysContext.RunOnPrimaryThread(() =>
@@ -1362,9 +1370,68 @@ namespace CodesysMcp
                 }
 
                 var info = ToManagedLibraryInfo(installed);
+                bool overallSuccess = installed != null;
+                LibDocInstallInfo libDocInfo = null;
+                var hints = new List<string>();
+                string message = installed != null
+                    ? $"Installed '{info?.displayName ?? targetFile}' into repository '{selectedInfo.name}'."
+                    : $"install_library returned null for '{targetFile}'.";
+
+                if (installed != null && explicitLibDoc != null)
+                {
+                    try
+                    {
+                        libDocInfo = InstallLibDocArtifact(
+                            explicitLibDoc,
+                            info?.company,
+                            info?.title,
+                            info?.version,
+                            overwrite);
+
+                        if (libDocInfo.installed)
+                        {
+                            message += $" {libDocInfo.message}";
+                        }
+                        else if (libDocInfo.skipped)
+                        {
+                            message += $" {libDocInfo.message}";
+                        }
+                        else
+                        {
+                            overallSuccess = false;
+                            message += $" LibDoc installation failed: {libDocInfo.message}";
+                        }
+                    }
+                    catch (UnauthorizedAccessException uaEx)
+                    {
+                        overallSuccess = false;
+                        libDocInfo = new LibDocInstallInfo
+                        {
+                            installed = false,
+                            skipped = false,
+                            sourcePath = explicitLibDoc,
+                            message = $"Access denied while installing LibDoc: {uaEx.Message}"
+                        };
+                        message += $" Library installed, but LibDoc installation failed: {uaEx.Message}";
+                        hints.Add("Ensure the current user has write permission to C:\\ProgramData\\CODESYS\\LibDoc.");
+                    }
+                    catch (Exception ldEx)
+                    {
+                        overallSuccess = false;
+                        libDocInfo = new LibDocInstallInfo
+                        {
+                            installed = false,
+                            skipped = false,
+                            sourcePath = explicitLibDoc,
+                            message = ldEx.Message
+                        };
+                        message += $" Library installed, but LibDoc installation failed: {ldEx.Message}";
+                    }
+                }
+
                 return new InstallLibraryResult
                 {
-                    success = installed != null,
+                    success = overallSuccess,
                     filePath = targetFile,
                     repositoryName = selectedInfo.name,
                     repositoryFolder = selectedInfo.rootFolder,
@@ -1375,10 +1442,10 @@ namespace CodesysMcp
                     defaultNamespace = info?.defaultNamespace,
                     overwrite = overwrite,
                     compiledExported = compiledExported,
+                    libDoc = libDocInfo,
                     repositories = repoInfos,
-                    message = installed != null
-                        ? $"Installed '{info?.displayName ?? targetFile}' into repository '{selectedInfo.name}'."
-                        : $"install_library returned null for '{targetFile}'."
+                    message = message,
+                    hints = McpFeedbackHelper.TrimHints(hints).ToList()
                 };
             }, 120000);
         }

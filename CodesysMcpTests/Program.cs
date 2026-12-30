@@ -146,7 +146,8 @@ namespace CodesysMcpTests
                 typeof(LibraryDownloadTests),
                 typeof(ReadStructRecursiveTests),
                 typeof(VisuLayoutLintTests),
-                typeof(WebVisuInteractionTests)
+                typeof(WebVisuInteractionTests),
+                typeof(LibDocInstallTests)
             };
 
             int passed = 0;

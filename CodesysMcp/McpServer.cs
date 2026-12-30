@@ -1336,7 +1336,8 @@ namespace CodesysMcp
                     bool ilOverwrite = !args.ContainsKey("overwrite") || args["overwrite"] == null || Convert.ToBoolean(args["overwrite"]);
                     bool ilCompiled = !args.ContainsKey("compiled") || args["compiled"] == null || Convert.ToBoolean(args["compiled"]);
                     bool ilCheck = !args.ContainsKey("check_before_export") || args["check_before_export"] == null || Convert.ToBoolean(args["check_before_export"]);
-                    return CodesysOperations.InstallLibrary(ilPath, ilRepo, ilOverwrite, ilCompiled, ilCheck);
+                    string ilLibDoc = args.ContainsKey("libdoc_path") ? args["libdoc_path"]?.ToString() : null;
+                    return CodesysOperations.InstallLibrary(ilPath, ilRepo, ilOverwrite, ilCompiled, ilCheck, ilLibDoc);
 
                 case "uninstall_library":
                     string ulName = args.ContainsKey("name") ? args["name"]?.ToString() : null;

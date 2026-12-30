@@ -1469,7 +1469,7 @@ new
                 new
                 {
                     name = "install_library",
-                    description = "Install a .library or .compiled-library into a local CODESYS Library Repository (priority: editable 'User' -> first editable -> 'System' fallback). When file_path is omitted and a .library project is open, automatically checks pool objects, exports .compiled-library (when compiled=true), and installs it in one step.",
+                    description = "Install a .library or .compiled-library into a local CODESYS Library Repository (priority: editable 'User' -> first editable -> 'System' fallback). Optionally installs prebuilt LibDoc HTML (folder or .lmd archive) via libdoc_path into C:\\ProgramData\\CODESYS\\LibDoc\\<Company>\\<Title>\\<Version>\\Default\\. When file_path is omitted and a .library project is open, automatically checks pool objects, exports .compiled-library (when compiled=true), and installs it in one step.",
                     inputSchema = new
                     {
                         type = "object",
@@ -1479,7 +1479,8 @@ new
                             repository = new { type = "string", description = "Optional target repository name or root folder (defaults to editable 'User', then first editable repo, then 'System')." },
                             overwrite = new { type = "boolean", description = "Overwrite an existing library with the same identity/version (default: true)." },
                             compiled = new { type = "boolean", description = "When file_path is omitted, export and install a .compiled-library instead of source .library (default: true)." },
-                            check_before_export = new { type = "boolean", description = "When exporting from the open .library, run check_all_pool_objects() first and abort on errors (default: true)." }
+                            check_before_export = new { type = "boolean", description = "When exporting from the open .library, run check_all_pool_objects() first and abort on errors (default: true)." },
+                            libdoc_path = new { type = "string", description = "Optional path to a prebuilt LibDoc HTML folder (containing manifest.json / index.html, or culture subfolders such as Default/manifest.json) or a .lmd ZIP archive (e.g. doc.lmd) to install into the CODESYS LibDoc repository alongside the library." }
                         }
                     }
                 },
