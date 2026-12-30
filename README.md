@@ -377,13 +377,13 @@ powershell -ExecutionPolicy Bypass -File run_tests.ps1
 
 ---
 
-## 📊 E2E Compatibility & Reliability Matrix (v1.20.0)
+## 📊 E2E Compatibility & Reliability Matrix (v1.20.1)
 
-### Current Baseline (v1.20.0)
-- **Highlights**: Added `CODESYS_DEVICE_USER`/`PASSWORD` env fallback for `plc_login` (`#68`), recursive struct/array snapshot read in `read_struct` via official Compiler LanguageModel (`compiler_lm` / `dut_ast`, `#66`), static Visu layout lint (`out_of_bounds`, `overlaps`, `reserved_zones` / watermark preset, `#67`), and built-in WebVisu CDP automation (`interact_webvisu` #89 with `#cdsRoot` isotropic scaling & element-name clicking, `#65`).
+### Current Baseline (v1.20.1)
+- **Highlights**: Added optional `libdoc_path` parameter to `install_library` for installing prebuilt LibDoc HTML folders or `.lmd`/`.zip` archives into `C:\ProgramData\CODESYS\LibDoc` with Zip Slip protection, auto culture-layout detection, and atomic staging swap (`#71`).
 - **Registered Tools**: **89** total (**32** read-only, plus conditional read-only on `configure_softmotion`, `manage_softplc`, `manage_library_download_servers`, and `download_missing_libraries`).
-- **Test Baseline**: **339 C# unit & isolated dual-`AppDomain` (`3.5.20.50` / `3.5.22.20`) real-DLL contract tests + 25 Python tests PASS**.
-- **Release History**: See [CHANGELOG.md](CHANGELOG.md) for full release-by-release notes (`v1.9.0`–`v1.20.0`).
+- **Test Baseline**: **347 C# unit & isolated dual-`AppDomain` (`3.5.20.50` / `3.5.22.20`) real-DLL contract tests + 25 Python tests PASS**.
+- **Release History**: See [CHANGELOG.md](CHANGELOG.md) for full release-by-release notes (`v1.9.0`–`v1.20.1`).
 
 | Functional Category | Tools | `3.5.20.50` (`CODESYS V3.5 SP20 Patch 5`) | `3.5.22.20` (`CODESYS V3.5 SP22 Patch 2`) |
 | :--- | :---: | :---: | :---: |

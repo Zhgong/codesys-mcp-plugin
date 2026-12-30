@@ -2,6 +2,16 @@
 
 All notable changes to the `codesys-mcp-plugin` (CODESYS Native C# Stdio MCP Server) project will be documented in this file.
 
+## [1.20.1] - 2026-12-30
+
+### Added
+- **Prebuilt LibDoc HTML / `doc.lmd` Installation (`CodesysOperations.Library.LibDoc.cs`, #71)**:
+  - Added optional `libdoc_path` parameter to **`install_library`** accepting either a prebuilt LibDoc HTML folder (`manifest.json` / `index.html` / `*.html`, or culture subfolders such as `Default\manifest.json`) or a `.lmd`/`.zip` archive (e.g. `doc.lmd`).
+  - Auto-detects single-culture (`<Version>\Default\`) vs multi-culture (`<Version>\Default\`, `<Version>\en\`, ...) layouts, resolves LibDoc root via `_3S.CoDeSys.LibManObject.DocumentationProvider.RepositoryLocation` (fallback `C:\ProgramData\CODESYS\LibDoc`), enforces Zip Slip path-traversal protection and `overwrite` semantics via atomic sibling staging swap, and preserves 100% backward compatibility when omitted (`libDoc: null`).
+  - Backed by 8 unit & isolated dual-`AppDomain` (`3.5.20.50` / `3.5.22.20`) real-DLL contract tests (`CodesysMcpTests/LibDocInstallTests.cs`).
+
+Total registered MCP tools: **89** (32 read-only, plus conditional read-only on `configure_softmotion`, `manage_softplc`, `manage_library_download_servers`, and `download_missing_libraries`). Automated test suite: **347 C# + 25 Python PASS**.
+
 ## [1.20.0] - 2026-12-30
 
 ### Added

@@ -79,6 +79,7 @@
     <Compile Include="CodesysOperations.Archive.cs" />
     <Compile Include="CodesysOperations.Compiler.cs" />
     <Compile Include="CodesysOperations.Library.cs" />
+    <Compile Include="CodesysOperations.Library.LibDoc.cs" />
     <Compile Include="CodesysOperations.LibraryDownload.cs" />
     <Compile Include="CodesysOperations.Mirror.cs" />
     <Compile Include="CodesysOperations.Pou.cs" />

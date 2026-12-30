@@ -377,13 +377,13 @@ powershell -ExecutionPolicy Bypass -File run_tests.ps1
 
 ---
 
-## 📊 E2E 版本兼容性与可靠性矩阵 (v1.20.0)
+## 📊 E2E 版本兼容性与可靠性矩阵 (v1.20.1)
 
-### 当前基线 (v1.20.0)
-- **核心更新**：新增 `plc_login` 的 `CODESYS_DEVICE_USER`/`PASSWORD` 环境变量透传与回退（`#68`）、基于官方编译器 LanguageModel 的 `read_struct` 递归结构体/数组快照读取（`compiler_lm` / `dut_ast`，`#66`）、Visu 静态布局 Lint（越界、重叠与保留区/水印区检测，`#67`），以及内置 WebVisu CDP 自动化工具（`interact_webvisu` #89，支持 `#cdsRoot` 等比缩放与按元素名/文本点击，`#65`）。
+### 当前基线 (v1.20.1)
+- **核心更新**：为 `install_library` 新增可选参数 `libdoc_path`，支持将预构建 LibDoc HTML 目录或 `.lmd`/`.zip` 归档安装至 `C:\ProgramData\CODESYS\LibDoc`（支持单/多语言布局自动识别、Zip Slip 防护与同卷原子替换，`#71`）。
 - **已注册工具**：共 **89** 个（**32** 个只读，另 `configure_softmotion`、`manage_softplc`、`manage_library_download_servers`、`download_missing_libraries` 支持条件只读模式）。
-- **测试基线**：**339 项 C# 单元与隔离双 `AppDomain`（`3.5.20.50` / `3.5.22.20`）真 DLL 契约测试 + 25 项 Python 测试 PASS**。
-- **历史变更**：完整发版记录（`v1.9.0`–`v1.20.0`）请参阅 [CHANGELOG.md](CHANGELOG.md)。
+- **测试基线**：**347 项 C# 单元与隔离双 `AppDomain`（`3.5.20.50` / `3.5.22.20`）真 DLL 契约测试 + 25 项 Python 测试 PASS**。
+- **历史变更**：完整发版记录（`v1.9.0`–`v1.20.1`）请参阅 [CHANGELOG.md](CHANGELOG.md)。
 
 | 功能模块 | 工具数 | `3.5.20.50` (`CODESYS V3.5 SP20 Patch 5`) | `3.5.22.20` (`CODESYS V3.5 SP22 Patch 2`) |
 | :--- | :---: | :---: | :---: |
